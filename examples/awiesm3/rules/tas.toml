@@ -9,7 +9,7 @@ units = "K"
 pattern = 'atm_remapped_1m_2t_1m_\d{4}-\d{4}\.nc$'
 
 [grid]
-label = "gr"
+label = "g271"  # regular 400 x 192 (0.9 x 0.9375 degree), as in AWI production
 description = "OpenIFS TCO95 interpolated by XIOS to 400 longitude x 192 latitude points"
 
 [[steps]]

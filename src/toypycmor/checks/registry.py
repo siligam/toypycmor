@@ -5,7 +5,8 @@ against every contract; a check that doesn't apply returns ``na``. That keeps th
 names fixed, so steps can name them in ``requires``/``provides``/``invalidates``.
 
 Scope ``input`` checks are expectations about the raw data (run before any step); scope
-``output`` checks are what the written file must satisfy.
+``output`` checks are what the written file must satisfy; ``file`` checks only make sense on a
+written file (global attributes) and run when it is reopened.
 """
 
 from collections.abc import Callable, Iterable
@@ -17,7 +18,7 @@ import xarray as xr
 from toypycmor.checks.result import CheckReport, CheckResult
 from toypycmor.contract import Contract
 
-Scope = Literal["input", "output"]
+Scope = Literal["input", "output", "file"]
 CheckFunction = Callable[[xr.Dataset, Contract], CheckResult]
 Applies = Callable[[Contract], bool]
 

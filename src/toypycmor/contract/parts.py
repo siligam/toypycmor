@@ -9,8 +9,8 @@ from types import MappingProxyType
 class OutputIdentity:
     """Who and what made the output: shared by all rules of a run.
 
-    Values are checked against the CMIP7 controlled vocabularies when files are written
-    (esgvoc, later); here they are plain strings.
+    Plain strings here; ``toypycmor.cv.check_contract`` checks them against the CMIP7
+    controlled vocabularies (esgvoc), and writing refuses a contract that fails.
     """
 
     activity_id: str
@@ -20,6 +20,7 @@ class OutputIdentity:
     variant_label: str
     mip_era: str = "CMIP7"
     nominal_resolution: str | None = None
+    license_id: str | None = None
 
 
 @dataclass(frozen=True)

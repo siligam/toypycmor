@@ -33,12 +33,14 @@ OUTPUT_CHECKS = {
     "vertical_levels_correct",
 }
 INPUT_CHECKS = {"inputs_present", "input_units_match"}
+FILE_CHECKS = {"global_attributes_valid", "global_attributes_match"}
 
 
 def test_the_registered_checks():
     # Steps name checks in requires/provides/invalidates, so the set is part of the interface.
     assert {n for n, c in CHECKS.items() if c.scope == "output"} == OUTPUT_CHECKS
     assert {n for n, c in CHECKS.items() if c.scope == "input"} == INPUT_CHECKS
+    assert {n for n, c in CHECKS.items() if c.scope == "file"} == FILE_CHECKS
     assert all(c.description for c in CHECKS.values())
 
 

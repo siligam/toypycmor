@@ -113,7 +113,10 @@ def run(pipeline: Pipeline, ds: xr.Dataset) -> RunResult:
     record: list[StepRecord] = []
 
     findings = _failures(
-        run_checks(ds, contract), pipeline.assumed, "input", "assumed of the input"
+        run_checks(ds, contract, names=sorted(pipeline.assumed)),
+        pipeline.assumed,
+        "input",
+        "assumed of the input",
     )
     if findings:
         raise RunError(findings, ())

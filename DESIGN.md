@@ -106,8 +106,18 @@ data request doesn't (height2m = 2 m, the plev19 values). AWI production uses th
 request API is only needed later, to check that a compound name is actually requested.
 
 **Controlled vocabularies, file names and directories** come from esgvoc 7.4.0 with the database pinned
-(`cmip7.2.5.11`), stored under a configurable `ESGVOC_HOME`. It gives the terms, the required global attributes,
-the file name and directory templates, and a global-attribute validator. Nothing hand-written for CVs.
+(`cmip7` 2.5.11, installed with `esgvoc use cmip7@2.5.11`, under `ESGVOC_HOME` if set). Only `toypycmor.cv` imports
+esgvoc, and it refuses another database version. It gives the terms, the 29 required global attributes, file name and
+directory, and esgvoc's global-attribute validator. Nothing hand-written for CVs.
+
+`cv.check_contract` checks a contract before any data is read: every identity term (by the name used in files,
+`piControl`, with a hint when only the case differs), the experiment belonging to the activity, the grid label and that
+its region matches the compound name's, and that the compound name is actually requested (the branded variable lists
+its compound names).
+
+CMIP7 grid labels are registered grids, not CMIP6's `gr`/`gn`. AWI's 400 × 192 regular output grid is `g271`
+("regular latitude-longitude, 0.9 × 0.9375 degree"), as in AWI's production mapping. The first iteration's `gr`
+would have produced invalid file names.
 
 ## Checks
 
@@ -234,9 +244,16 @@ into the CF `history` attribute when the file is written.
 
 - **Input:** named inputs, file patterns, years → one lazy dataset, inputs merged with `join="exact"`. Gaps in
   monthly data are named before any step runs.
-- **Output:** CMIP7 file name and directory from esgvoc. Each file is written atomically, reopened and checked
-  against the contract. Each file gets its own `tracking_id` and `creation_date`. The input calendar is kept. Time and its bounds are written as float64 (`days since ...`): midpoints fall at
-  12:00, which integer days can't hold.
+- **Output:** `write(ds, contract, root)`. The contract is checked against the vocabularies and the data against every
+  output check first; either failing stops before anything is written. The file name and directory come from esgvoc
+  (no institution in CMIP7 file names). The file is written to a hidden temporary name, reopened from disk, checked
+  with the output checks and the *file* checks (`global_attributes_valid` through esgvoc, `global_attributes_match`
+  against the contract: valid terms can still be the wrong ones), and only then renamed. An existing file is not
+  replaced without `overwrite=True`.
+- Each file gets its own `tracking_id` and `creation_date`; `history` lists the steps that ran. The input calendar is
+  kept. Time and its bounds are written as float64 in `days since 1850-01-01` (AWI production's choice; a
+  parameter): midpoints fall at 12:00, which integer days can't hold. Coordinates and bounds get no `_FillValue`, and
+  bounds no `coordinates` attribute (xarray would list the scalar height on them).
 
 Later, when the core is settled (they exist in the archive): all-or-nothing output per rule with a manifest, a run
 record that can re-run a rule, a runner for many rules, a memory estimate before compute, model plugins as installed

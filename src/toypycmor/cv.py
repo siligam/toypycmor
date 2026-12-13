@@ -1,0 +1,245 @@
+"""CMIP7 controlled vocabularies, file names and directories, through esgvoc.
+
+The only module that imports esgvoc. The database is pinned (``DB_VERSION``); install it once
+with ``esgvoc use cmip7@2.5.11``. ``ESGVOC_HOME`` moves where esgvoc keeps it.
+
+esgvoc's term ids are lowercase (``awi``, ``picontrol``); files use the ``drs_name``
+(``AWI``, ``piControl``). Lookups here go by ``drs_name``, as written in files.
+"""
+
+import re
+import uuid
+from collections.abc import Mapping
+from datetime import UTC, datetime
+from functools import cache
+from pathlib import PurePosixPath
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from toypycmor.contract import Contract
+from toypycmor.data import cmor_table
+
+PROJECT = "cmip7"
+DB_VERSION = "2.5.11"
+TRACKING_PREFIX = "hdl:21.14107/"
+
+_VARIANT = re.compile(r"^(r\d+)(i\d+)(p\d+)(f\d+)$")
+
+
+class CVError(RuntimeError):
+    """The vocabulary database is missing, or the wrong version."""
+
+
+@cache
+def _api() -> Any:
+    import esgvoc.api as ev
+
+    install = f"run: esgvoc use {PROJECT}@{DB_VERSION}"
+    try:
+        project = ev.get_project(PROJECT)
+    except Exception as err:  # esgvoc raises several types when nothing is installed
+        raise CVError(f"no {PROJECT} vocabulary installed ({err}); {install}") from err
+    if project is None:
+        raise CVError(f"no {PROJECT} vocabulary installed; {install}")
+    version = project.version
+    if version != DB_VERSION:
+        raise CVError(
+            f"{PROJECT} vocabulary {version} is active, toypycmor is pinned to {DB_VERSION}; "
+            + install
+        )
+    return ev
+
+
+@cache
+def _terms(collection: str) -> dict[str, Any]:
+    """Terms of a collection keyed by drs_name (or id when it has none)."""
+    terms = _api().get_all_terms_in_collection(PROJECT, collection)
+    return {(getattr(t, "drs_name", None) or t.id): t for t in terms}
+
+
+def _single(collection: str) -> str:
+    (name,) = _terms(collection)
+    return name
+
+
+def _check_term(collection: str, value: str | None, field: str) -> list[str]:
+    if value is None:
+        return [f"{field}: missing"]
+    terms = _terms(collection)
+    if value in terms:
+        return []
+    by_id = {t.id: name for name, t in terms.items()}
+    hint = f"; did you mean {by_id[value.lower()]!r}?" if value.lower() in by_id else ""
+    return [f"{field}: {value!r} is not a CMIP7 {collection} term{hint}"]
+
+
+def check_contract(contract: Contract) -> list[str]:
+    """Everything about the contract the vocabularies can check, before any data is read.
+
+    Each problem names its field. Empty means fine.
+    """
+    _api()  # the pinned database, every time: term lookups below are cached
+    ident, spec = contract.identity, contract.variable
+    cn = spec.compound_name
+    problems = []
+    problems += _check_term("activity", ident.activity_id, "activity_id")
+    problems += _check_term("institution", ident.institution_id, "institution_id")
+    problems += _check_term("source", ident.source_id, "source_id")
+    problems += _check_term("experiment", ident.experiment_id, "experiment_id")
+    problems += _check_term("mip_era", ident.mip_era, "mip_era")
+    problems += _check_term("nominal_resolution", ident.nominal_resolution, "nominal_resolution")
+    problems += _check_term("license", ident.license_id, "license_id")
+    if not _VARIANT.match(ident.variant_label):
+        problems.append(f"variant_label: {ident.variant_label!r} is not r<n>i<n>p<n>f<n>")
+    experiment = _terms("experiment").get(ident.experiment_id)
+    activity = _terms("activity").get(ident.activity_id)
+    if experiment is not None and activity is not None and experiment.activity != activity.id:
+        owner = {t.id: name for name, t in _terms("activity").items()}.get(experiment.activity)
+        problems.append(
+            f"experiment_id: {ident.experiment_id!r} belongs to activity "
+            f"{owner or experiment.activity!r}, not {ident.activity_id!r}"
+        )
+    grid = _terms("grid_label").get(contract.grid.label)
+    problems += _check_term("grid_label", contract.grid.label, "grid.label")
+    if grid is not None:
+        region = grid.region.drs_name if grid.region else None
+        if region != cn.region:
+            problems.append(
+                f"grid.label: {contract.grid.label!r} covers region {region!r}, "
+                f"the compound name says {cn.region!r}"
+            )
+    branded = _terms("branded_variable").get(cn.branded_name)
+    if branded is None:
+        problems.append(f"compound_name: no CMIP7 branded variable {cn.branded_name!r}")
+    elif str(cn) not in branded.compound_name:
+        known = ", ".join(sorted(branded.compound_name))
+        problems.append(f"compound_name: {cn} is not requested; {cn.branded_name} has: {known}")
+    return problems
+
+
+def time_range(times: np.ndarray, frequency: str) -> str:
+    """``200001-200112`` for monthly data, ``20000101-20000131`` for daily, ``2000-2001`` yearly."""
+    formats = {"mon": "{:04d}{:02d}", "day": "{:04d}{:02d}{:02d}", "yr": "{:04d}"}
+    if frequency not in formats:
+        raise ValueError(f"no file-name time range for frequency {frequency!r}")
+    if times.dtype.kind == "M":
+        first, last = pd.Timestamp(times[0]), pd.Timestamp(times[-1])
+    else:
+        first, last = times[0], times[-1]
+    fmt = formats[frequency]
+    return "-".join(fmt.format(t.year, t.month, t.day) for t in (first, last))
+
+
+def _drs_mapping(contract: Contract, time_range: str | None, version: str) -> dict[str, str]:
+    ident, cn = contract.identity, contract.variable.compound_name
+    mapping = {
+        "drs_specs": _single("drs_specs"),
+        "mip_era": ident.mip_era,
+        "activity": ident.activity_id,
+        "institution": ident.institution_id,
+        "source": ident.source_id,
+        "experiment": ident.experiment_id,
+        "variant_label": ident.variant_label,
+        "region": cn.region,
+        "frequency": cn.frequency,
+        "variable": contract.variable.out_name,
+        "branding_suffix": cn.branding,
+        "grid_label": contract.grid.label,
+        "directory_date": version,
+    }
+    if time_range is not None:
+        mapping["time_range"] = time_range
+    return mapping
+
+
+class DrsError(ValueError):
+    pass
+
+
+def _generate(kind: str, mapping: Mapping[str, str]) -> str:
+    from esgvoc.apps.drs.generator import DrsGenerator
+
+    _api()
+    report = getattr(DrsGenerator(PROJECT), f"generate_{kind}_from_mapping")(mapping)
+    if report.errors:
+        raise DrsError(f"{kind}: " + "; ".join(str(e) for e in report.errors))
+    return report.generated_drs_expression
+
+
+def file_name(contract: Contract, time_range: str) -> str:
+    return _generate("file_name", _drs_mapping(contract, time_range, "v00000000"))
+
+
+def directory(contract: Contract, version: str) -> PurePosixPath:
+    """The CMIP7 directory, ``version`` like ``v20261214``."""
+    return PurePosixPath(_generate("directory", _drs_mapping(contract, None, version)))
+
+
+def new_tracking_id() -> str:
+    return TRACKING_PREFIX + str(uuid.uuid4())
+
+
+def global_attributes(
+    contract: Contract,
+    *,
+    tracking_id: str,
+    creation_date: datetime,
+    history: str | None = None,
+) -> dict[str, str]:
+    """The global attributes of one output file. ``tracking_id`` differs for every file."""
+    ident, spec = contract.identity, contract.variable
+    cn = spec.compound_name
+    temporal, vertical, horizontal, area = cn.branding.split("-")
+    variant = _VARIANT.match(ident.variant_label)
+    if variant is None:
+        raise ValueError(f"variant_label {ident.variant_label!r} is not r<n>i<n>p<n>f<n>")
+    r, i, p, f = variant.groups()
+    attrs = {
+        "Conventions": cmor_table(cn.realm)["Header"]["Conventions"],
+        "activity_id": ident.activity_id,
+        "area_label": area,
+        "branded_variable": cn.branded_name,
+        "branding_suffix": cn.branding,
+        "creation_date": creation_date.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "data_specs_version": _single("data_specs_version"),
+        "drs_specs": _single("drs_specs"),
+        "experiment_id": ident.experiment_id,
+        "forcing_index": f,
+        "frequency": cn.frequency,
+        "grid_label": contract.grid.label,
+        "horizontal_label": horizontal,
+        "initialization_index": i,
+        "institution_id": ident.institution_id,
+        "license_id": ident.license_id or "",
+        "mip_era": ident.mip_era,
+        "nominal_resolution": ident.nominal_resolution or "",
+        "physics_index": p,
+        "product": cmor_table(cn.realm)["Header"]["product"],
+        "realization_index": r,
+        "realm": cn.realm,
+        "region": cn.region,
+        "source_id": ident.source_id,
+        "temporal_label": temporal,
+        "tracking_id": tracking_id,
+        "variable_id": spec.out_name,
+        "variant_label": ident.variant_label,
+        "vertical_label": vertical,
+    }
+    if contract.grid.description:
+        attrs["grid"] = contract.grid.description
+    if history:
+        attrs["history"] = history
+    return attrs
+
+
+def validate_global_attributes(attrs: Mapping[str, Any]) -> list[str]:
+    """esgvoc's verdict on a file's global attributes: one line per problem."""
+    from esgvoc.apps.ncattvalid import GAValidator
+
+    _api()
+    report = GAValidator(PROJECT).validate(dict(attrs))
+    problems = [f"{name}: missing" for name in report.missing]
+    problems += [str(e) for e in report.errors]
+    return problems

@@ -17,7 +17,7 @@ def test_the_awi_examples_load():
     assert str(rules["ta"].variable.compound_name) == "atmos.ta.tavg-p19-hxy-air.mon.glb"
     assert list(rules["rsut"].inputs) == ["tisr", "tsr"]
     assert rules["tas"].inputs["2t"].units == "K"
-    assert rules["tas"].grid.label == "gr"
+    assert rules["tas"].grid.label == "g271"
 
 
 def test_steps_keep_order_and_parameters():

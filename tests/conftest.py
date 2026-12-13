@@ -26,8 +26,10 @@ IDENTITY = OutputIdentity(
     source_id="AWI-ESM3-5-2-cc-LR",
     experiment_id="piControl",
     variant_label="r1i1p1f1",
+    nominal_resolution="100 km",
+    license_id="CC-BY-4.0",
 )
-GRID = Grid(label="gr", description="OpenIFS TCO95 interpolated by XIOS to 400 x 192")
+GRID = Grid(label="g271", description="OpenIFS TCO95 interpolated by XIOS to 400 x 192")
 
 TAS = "atmos.tas.tavg-h2m-hxy-u.mon.glb"
 RSUT = "atmos.rsut.tavg-u-hxy-u.mon.glb"

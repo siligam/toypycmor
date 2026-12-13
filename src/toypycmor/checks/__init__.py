@@ -1,5 +1,6 @@
 """Checks: one global registry of named checks, each returning pass, fail or na."""
 
+from toypycmor.checks import file as _file  # noqa: F401  (registers checks)
 from toypycmor.checks import inputs as _inputs  # noqa: F401  (registers checks)
 from toypycmor.checks import output as _output  # noqa: F401  (registers checks)
 from toypycmor.checks.registry import (

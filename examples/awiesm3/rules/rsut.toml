@@ -13,7 +13,7 @@ units = "J m-2"
 pattern = 'atm_remapped_1m_tsr_1m_\d{4}-\d{4}\.nc$'
 
 [grid]
-label = "gr"
+label = "g271"  # regular 400 x 192 (0.9 x 0.9375 degree), as in AWI production
 description = "OpenIFS TCO95 interpolated by XIOS to 400 longitude x 192 latitude points"
 
 # Combine first: until then there is no output variable whose dimensions could be checked.

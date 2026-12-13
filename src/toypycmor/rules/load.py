@@ -19,7 +19,7 @@ A rule file::
     variable = "2t"             # optional: name in the raw data, defaults to the input name
 
     [grid]
-    label = "gr"
+    label = "g271"
     description = "..."         # optional
     type = "regular"            # optional, the only type for now
 
@@ -38,7 +38,8 @@ A run file::
     experiment_id = "piControl"
     variant_label = "r1i1p1f1"
     mip_era = "CMIP7"           # optional
-    nominal_resolution = "100 km"  # optional
+    nominal_resolution = "100 km"  # optional here, required to write
+    license_id = "CC-BY-4.0"    # optional here, required to write
 """
 
 import difflib
@@ -282,10 +283,14 @@ def load_run(path: str | Path) -> RunConfig:
         values = {f: table.get(f, str, required=True) for f in _IDENTITY_FIELDS}
         mip_era = table.get("mip_era", str, required=False)
         resolution = table.get("nominal_resolution", str, required=False)
+        license_id = table.get("license_id", str, required=False)
         table.finish()
         if all(values.values()):
             identity = OutputIdentity(
-                **values, mip_era=mip_era or "CMIP7", nominal_resolution=resolution
+                **values,
+                mip_era=mip_era or "CMIP7",
+                nominal_resolution=resolution,
+                license_id=license_id,
             )
     top.finish()
     if problems:
