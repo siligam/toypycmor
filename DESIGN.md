@@ -106,7 +106,8 @@ the file name and directory templates, and a global-attribute validator. Nothing
 @check("units_correct")
 def units_correct(ds, ctx) -> CheckResult: ...
 
-CheckResult(name, status, subject, message)   # status: pass | fail | na
+
+CheckResult(name, status, subject, message)  # status: pass | fail | na
 ```
 
 - **One global registry.** The contract decides which checks apply; a check that doesn't apply returns `na` (vertical
