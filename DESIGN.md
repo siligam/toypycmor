@@ -293,22 +293,29 @@ packages.
 
 ```
 src/toypycmor/
-  checks/        CheckResult, Finding, registry, checks
-  contract/      compound name, parts, build_contract
-  data/          vendored cmip7-cmor-tables (tag in data/README.md)
-  rules/         TOML schema and loader
-  steps/         @step, built-in steps
-  validate.py    validation, diagnose
+  contract/      compound name, parts, variable entry, build_contract
+  checks/        CheckResult, Finding, roles, registry; input, output and file checks
+  steps/         @step, parameters, built-in steps
+  rules/         rule and run files (TOML): format and loader
+  pipeline.py    validation of a step list, before any data is read
   run.py         per-step checking, history
-  io/            input, output names, write
+  sources.py     input edge: find, open, merge, gap check
+  write.py       output edge: atomic write, reopen, check
+  cmorize.py     one rule from input files to a checked file
+  diagnose.py    everything cmorize would find, without writing
+  cli.py         toypycmor diagnose|cmorize
   accessor.py    ds.cmor
-tests/
-  acceptance/    the four cases
-examples/awiesm3/  run file, rules and fragments as TOML, the model step and units modules
+  cv.py          CMIP7 vocabularies, file names, directories (the only esgvoc import)
+  units.py, timeaxis.py, infer_freq.py   helpers
+  data/          vendored cmip7-cmor-tables (tag in data/README.md)
+tests/           one file per module; conftest.py builds the acceptance contracts and matching datasets
+examples/awiesm3/  run file, rules and fragments as TOML, the model step and units modules, tutorial notebook
 docs/            tutorial
 ```
 
-Dependencies point one way: `contract` ← `checks` ← `steps` ← `validate` ← `run` ← `io`.
+Dependencies point one way: `data` ← `contract` ← `checks` ← `steps` ← `pipeline` ← `run` ← `cmorize`, `diagnose` ←
+`cli`. `rules`, `sources`, `write` and `cv` sit beside that line: they use `contract`, `checks` and the helpers, never
+`steps`, `pipeline` or `run`.
 
 ## Not in scope
 
