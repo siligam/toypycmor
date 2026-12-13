@@ -65,3 +65,22 @@ def conversion(source: str, target: str) -> tuple[float, float]:
     if math.isclose(zero, 0.0, abs_tol=1e-12):
         zero = 0.0
     return float(scale), float(zero)
+
+
+def duration_seconds(text: str) -> float:
+    """``"1 hour"`` -> 3600.0. Raises ``UnitsError`` unless ``text`` is a positive duration."""
+    try:
+        quantity = _registry.Quantity(text)
+    except Exception as err:
+        raise UnitsError(f"can't parse duration {text!r}: {err}") from err
+    if quantity.dimensionality != _registry.second.dimensionality:
+        raise UnitsError(f"{text!r} is not a duration")
+    seconds = float(quantity.to("s").magnitude)
+    if seconds <= 0:
+        raise UnitsError(f"{text!r} is not a positive duration")
+    return seconds
+
+
+def per_second(units: str) -> str:
+    """``"J m-2"`` -> ``"J m-2 s-1"``: what a value in ``units`` becomes when divided by seconds."""
+    return f"{_unit(units) / _registry.second:cf}"

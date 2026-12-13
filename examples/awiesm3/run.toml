@@ -7,3 +7,8 @@ experiment_id = "piControl"
 variant_label = "r1i1p1f1"
 nominal_resolution = "100 km"
 license_id = "CC-BY-4.0"
+
+[model]
+# LR: TSTEP=3600 with output every step, so accumulated fields span 1 hour
+# (pycmor awi-esm3-lr-variables/profile.yaml: accumulation_seconds: 3600). HR differs (6 h).
+accumulation_period = "1 hour"

@@ -33,11 +33,15 @@ def test_same_unit_spelled_differently_passes(tas_contract, make_xios_tas):
     assert inputs(ds, tas_contract)["input_units_match"].status is Status.PASS
 
 
-def test_no_units_passes_with_a_note(tas_contract, make_xios_tas):
-    ds = make_xios_tas()
+def test_no_units_fails_and_says_how_to_opt_in(tas_contract, make_xios):
+    ds = make_xios({"2t": "K"})
     del ds["2t"].attrs["units"]
     result = inputs(ds, tas_contract)["input_units_match"]
-    assert result.status is Status.PASS and "will be used" in result.message
+    assert result.status is Status.FAIL
+    assert result.message == (
+        "'2t' has no units attribute; the rule expects 'K' "
+        "(if the model writes none, add it to the model's units table)"
+    )
 
 
 def test_nothing_expected_is_na(tas_contract: Contract, make_xios_tas):

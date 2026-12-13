@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 
 from toypycmor.contract.compound import CompoundName
-from toypycmor.contract.parts import Grid, InputSpec, OutputIdentity, Processing
+from toypycmor.contract.parts import Grid, InputSpec, ModelSetup, OutputIdentity, Processing
 from toypycmor.contract.variable import VariableSpec
 
 
@@ -16,6 +16,7 @@ class Contract:
     inputs: InputSpec
     grid: Grid
     processing: Processing = field(default_factory=Processing)
+    model: ModelSetup = field(default_factory=ModelSetup)
 
     @property
     def output_name(self) -> str:
@@ -33,6 +34,7 @@ def build_contract(
     inputs: InputSpec,
     grid: Grid,
     processing: Processing | None = None,
+    model: ModelSetup | None = None,
 ) -> Contract:
     """The one way to build a contract.
 
@@ -40,4 +42,4 @@ def build_contract(
     ``VariableSpec``.
     """
     spec = variable if isinstance(variable, VariableSpec) else VariableSpec.from_tables(variable)
-    return Contract(spec, identity, inputs, grid, processing or Processing())
+    return Contract(spec, identity, inputs, grid, processing or Processing(), model or ModelSetup())

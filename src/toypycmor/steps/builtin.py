@@ -15,7 +15,7 @@ from toypycmor.contract import Axis, Contract
 from toypycmor.infer_freq import infer_frequency
 from toypycmor.steps.registry import Step, StepError, step
 from toypycmor.timeaxis import PERIOD_FREQUENCIES, durations_days, midpoints, period_bounds
-from toypycmor.units import UnitsError, conversion, parse_units
+from toypycmor.units import UnitsError, conversion, duration_seconds, per_second
 
 
 def _output(ds: xr.Dataset, contract: Contract) -> str:
@@ -81,7 +81,6 @@ class Term:
 @dataclass(frozen=True)
 class LinearCombination:
     terms: tuple[Term, ...]
-    units: str
 
     def problems(self, contract: Contract) -> list[str]:
         found = [] if self.terms else ["terms: empty"]
@@ -92,16 +91,6 @@ class LinearCombination:
             if term.input in seen:
                 found.append(f"{where}: {term.input!r} appears twice")
             seen.add(term.input)
-            spec = contract.inputs.get(term.input)
-            if spec is not None and spec.units is None:
-                found.append(
-                    f"{where}: input {term.input!r} has no expected units in the rule, "
-                    "so nothing checks what the factor assumes"
-                )
-        try:
-            parse_units(self.units)
-        except UnitsError as err:
-            found.append(f"units: {err}")
         return found
 
 
@@ -112,16 +101,76 @@ class LinearCombination:
     params=LinearCombination,
 )
 def linear_combination(ds: xr.Dataset, contract: Contract, params: LinearCombination) -> xr.Dataset:
-    """Output = sum of factor × input, in the given units; the inputs are dropped.
+    """Output = sum of factor × input; the inputs are dropped.
+
+    Factors are plain numbers. The result is in the first term's units, taken from the data:
+    the other terms are converted to them first, and terms that measure different things are
+    refused. Nothing here declares units; later steps derive them (``deaccumulate``) and
+    ``convert_units`` turns them into the table's.
 
     Inputs in one dataset share their coordinates; reading them in with ``join="exact"`` is the
     input edge's job.
     """
     names = [contract.inputs[t.input].variable for t in params.terms]
-    total = sum(ds[n] * t.factor for n, t in zip(names, params.terms, strict=True))
+    units = []
+    for name in names:
+        have = ds[name].attrs.get("units")
+        if have is None:
+            raise StepError(f"{name}: no units attribute")
+        units.append(str(have))
+    total = None
+    for name, term, have in zip(names, params.terms, units, strict=True):
+        try:
+            scale, offset = conversion(have, units[0])
+        except UnitsError as err:
+            raise StepError(f"{name}: {err} (the terms must measure the same thing)") from err
+        value = ds[name] * scale + offset if (scale, offset) != (1.0, 0.0) else ds[name]
+        total = value * term.factor if total is None else total + value * term.factor
     assert isinstance(total, xr.DataArray)
-    result = total.rename(contract.output_name).assign_attrs(units=params.units)
+    result = total.rename(contract.output_name).assign_attrs(units=units[0])
     return ds.drop_vars(names).assign({contract.output_name: result})
+
+
+@dataclass(frozen=True)
+class Deaccumulate:
+    period: str | None = None  # default: the run file's [model] accumulation_period
+
+    def seconds(self, contract: Contract) -> float:
+        period = self.period or contract.model.accumulation_period
+        if period is None:
+            raise UnitsError(
+                "no accumulation period: set [model] accumulation_period in the run file"
+            )
+        return duration_seconds(period)
+
+    def problems(self, contract: Contract) -> list[str]:
+        try:
+            self.seconds(contract)
+        except UnitsError as err:
+            return [f"period: {err}"]
+        return []
+
+
+@step(
+    requires={"output_present", "units_known"},
+    invalidates={"units_correct"},
+    kind="data",
+    params=Deaccumulate,
+)
+def deaccumulate(ds: xr.Dataset, contract: Contract, params: Deaccumulate) -> xr.Dataset:
+    """Divide an amount accumulated over the period by its length in seconds: a rate.
+
+    The units follow: ``J m-2`` over ``"1 hour"`` becomes ``J m-2 s-1``, which ``convert_units``
+    then writes as the table's ``W m-2``. The period is the model's output setting (time step
+    and output frequency); the data can't show it. It comes from the run file's
+    ``[model] accumulation_period``; ``period`` on the step overrides it for one rule.
+    """
+    name = _output(ds, contract)
+    da = ds[name]
+    units = per_second(str(da.attrs["units"]))
+    rate = (da / params.seconds(contract)).assign_attrs(da.attrs)
+    rate.encoding = dict(da.encoding)
+    return ds.assign({name: rate.assign_attrs(units=units)})
 
 
 @step(requires={"units_known"}, provides={"units_correct"}, kind="data")
@@ -370,6 +419,7 @@ BUILTIN: dict[str, Step] = {
     for s in (
         rename_to_output,
         linear_combination,
+        deaccumulate,
         convert_units,
         time_mean,
         set_time_bounds,

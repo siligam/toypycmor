@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 import xarray as xr
 
+from toypycmor.checks import Status, run_checks
 from toypycmor.sources import InputError, gaps_and_duplicates, open_inputs
 
 TAS_STEM = "atm_remapped_1m_2t_1m"
@@ -11,19 +12,19 @@ RSUT_STEMS = ("atm_remapped_1m_tisr_1m", "atm_remapped_1m_tsr_1m")
 
 
 def tas_contract_from_rule():
-    from conftest import EXAMPLES, IDENTITY
+    from conftest import EXAMPLES, IDENTITY, MODEL
 
     from toypycmor.rules import load_rule
 
-    return load_rule(EXAMPLES / "rules" / "tas.toml").contract(IDENTITY)
+    return load_rule(EXAMPLES / "rules" / "tas.toml").contract(IDENTITY, MODEL)
 
 
 def rsut_contract_from_rule():
-    from conftest import EXAMPLES, IDENTITY
+    from conftest import EXAMPLES, IDENTITY, MODEL
 
     from toypycmor.rules import load_rule
 
-    return load_rule(EXAMPLES / "rules" / "rsut.toml").contract(IDENTITY)
+    return load_rule(EXAMPLES / "rules" / "rsut.toml").contract(IDENTITY, MODEL)
 
 
 def test_opens_lazily_and_keeps_only_the_variable(xios_files):
@@ -117,3 +118,46 @@ class TestGaps:
         assert gaps_and_duplicates(t, "day", (2001, 2001)) == ([], [])
         missing, _ = gaps_and_duplicates(t[:-1], "day", (2001, 2001))
         assert missing == ["2001-12-31"]
+
+
+UNITS = "awiesm3.units:XIOS"
+
+
+@pytest.mark.usefixtures("awiesm3_steps")
+def test_the_model_units_table_fills_missing_units(xios_files):
+    xios_files(RSUT_STEMS[0], {"tisr": None})
+    xios_files(RSUT_STEMS[1], {"tsr": "J m-2"})
+    contract = rsut_contract_from_rule()
+    strict = run_checks(open_inputs(contract, xios_files.directory), contract, scope="input")
+    assert strict["input_units_match"].message == (
+        "'tisr' has no units attribute; the rule expects 'J m-2' "
+        "(if the model writes none, add it to the model's units table)"
+    )
+    ds = open_inputs(contract, xios_files.directory, units_table=UNITS)
+    assert ds["tisr"].attrs["units"] == "J m-2"
+    assert ds.encoding["units_assumed"] == {"tisr": UNITS}
+    result = run_checks(ds, contract, scope="input")["input_units_match"]
+    assert result.status is Status.PASS
+    assert result.message == f"'tisr' had no units; 'J m-2' from {UNITS}"
+
+
+@pytest.mark.usefixtures("awiesm3_steps")
+def test_the_units_table_never_overwrites(xios_files):
+    xios_files(TAS_STEM, {"2t": "degC"})
+    ds = open_inputs(tas_contract_from_rule(), xios_files.directory, units_table=UNITS)
+    assert ds["2t"].attrs["units"] == "degC" and ds.encoding["units_assumed"] == {}
+
+
+@pytest.mark.usefixtures("awiesm3_steps")
+@pytest.mark.parametrize(
+    ("ref", "message"),
+    [
+        ("nowhere:XIOS", "can't import 'nowhere'"),
+        ("awiesm3.units:NOPE", "'NOPE' is not a mapping"),
+        ("awiesm3.steps:xios_time", "'xios_time' is not a mapping"),
+    ],
+)
+def test_bad_units_tables(xios_files, ref, message):
+    xios_files(TAS_STEM, {"2t": "K"})
+    with pytest.raises(InputError, match=message):
+        open_inputs(tas_contract_from_rule(), xios_files.directory, units_table=ref)

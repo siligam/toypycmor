@@ -32,10 +32,11 @@ def inputs_present(ds: xr.Dataset, contract: Contract) -> CheckResult:
     applies=lambda contract: any(i.units for i in contract.inputs.values()),
 )
 def input_units_match(ds: xr.Dataset, contract: Contract) -> CheckResult:
-    """Inputs with expected units carry those units, or none at all (then the rule's are used).
+    """Inputs with expected units carry those units.
 
     Units that mean the same pass (``kelvin`` for ``K``). Different units fail: a value the
-    rule expects must never be stamped over what the file says.
+    rule expects must never be stamped over what the file says. No units attribute fails too;
+    units the input edge took from the model's units table pass with a note.
     """
     checked, problems, notes = [], [], []
     for item in contract.inputs.values():
@@ -43,8 +44,14 @@ def input_units_match(ds: xr.Dataset, contract: Contract) -> CheckResult:
             continue  # nothing expected, or inputs_present reports it
         checked.append(item.variable)
         have = ds[item.variable].attrs.get("units")
+        source = ds.encoding.get("units_assumed", {}).get(item.variable)
+        if source is not None:
+            notes.append(f"{item.variable!r} had no units; {have!r} from {source}")
         if have is None:
-            notes.append(f"{item.variable!r} has no units; the rule's {item.units!r} will be used")
+            problems.append(
+                f"{item.variable!r} has no units attribute; the rule expects {item.units!r} "
+                "(if the model writes none, add it to the model's units table)"
+            )
             continue
         try:
             same = same_units(str(have), item.units)

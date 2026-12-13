@@ -15,7 +15,7 @@ It is driven by four real cases from the AWI-ESM3 LR rules (pycmor branch `feat/
 | Case | What it tests |
 |------|---------------|
 | `atmos.tas.tavg-h2m-hxy-u.mon.glb` from OpenIFS `2t` | one input, rename, scalar coordinate (height 2 m) |
-| `atmos.rsut.tavg-u-hxy-u.mon.glb` = (`tisr` − `tsr`) / 3600 | two inputs, de-accumulation, J m-2 → W m-2 |
+| `atmos.rsut.tavg-u-hxy-u.mon.glb` = (`tisr` − `tsr`) / 3600 | two inputs, de-accumulation, J m-2 → W m-2 (derived) |
 | `tas` monthly from synthetic daily input | a time mean, which changes the time axis |
 | `atmos.ta.tavg-p19-hxy-air.mon.glb` | vertical axis, 19 pressure levels |
 
@@ -60,17 +60,18 @@ units = "J m-2"
 
 [grid]
 type = "regular"
-label = "gr"
+label = "g271"
 description = "OpenIFS TCO95 interpolated by XIOS to 400 x 192"
 
 [[steps]]
 step = "linear_combination"
-terms = [{ input = "tisr", factor = 2.777777777777778e-4 }, { input = "tsr", factor = -2.777777777777778e-4 }]
-units = "W m-2"
+terms = [{ input = "tisr", factor = 1 }, { input = "tsr", factor = -1 }]
 [[steps]]
 step = "awiesm3.steps:xios_time"    # model step: module:function, no registry overlay
 [[steps]]
-step = "convert_units"
+step = "deaccumulate"               # J m-2 -> J m-2 s-1 over the run's accumulation period
+[[steps]]
+step = "convert_units"              # J m-2 s-1 -> W m-2, spelled as the table spells it
 # ... the rest of the list
 ```
 
@@ -136,9 +137,12 @@ CheckResult(name, status, subject, message)  # status: pass | fail | na
   role is `time`, otherwise the one datetime dimension coordinate (`time_counter`). So `units_known` is answerable
   before the rename, and `dimensions_correct` says "(`time_counter`, `lat`, `lon`), expected (`time`, `lat`,
   `lon`)".
-- **Input checks** are expectations about the raw data ("`2t` is in K"). They only check. A hint may fill in a
-  missing value, never overwrite one. (The first iteration had a units hint that wrote `K` onto a file in °C, and
-  every later check then passed.)
+- **Input checks** are expectations about the raw data ("`2t` is in K"). They only check. An input without any
+  units attribute fails too, since derived units need a start. Which units a model writes without saying so is a
+  fact about the model, not about one rule: it lives once in the model module (`awiesm3.units:XIOS`), named by the
+  run file (`[input] units`). The input edge fills in from it only where a file has no units, never over units it
+  has, and the check reports where they came from. The rule's per-input `units` stay a pure expectation. (The first iteration had a units hint that wrote `K`
+  onto a file in °C, and every later check then passed.)
 - **Output checks** are what CMIP7 requires: units, standard_name, cell_methods, coordinates and bounds, all read
   from the tables (`must_have_bounds`, `stored_direction`, `valid_min`/`valid_max`, scalar values, requested
   levels). Several are ported from cc-plugin-wcrp. Global attributes come with esgvoc (step 6).
@@ -159,7 +163,6 @@ One `Finding` type (check, subject, message, step) is used by validation, `diagn
 @dataclass(frozen=True)
 class LinearCombination:
     terms: tuple[Term, ...]
-    units: str
 
     def problems(self, contract) -> list[str]: ...  # optional: checks that need the contract
 
@@ -186,7 +189,15 @@ def linear_combination(ds, contract, params): ...
   the edge and handed in through the context.
 - Model steps live in ordinary modules and are named `module:function` in the rule (`awiesm3.steps:xios_time` in
   `examples/awiesm3/`). They use the same `@step` decorator; there is no registry to add them to.
-- Built-ins: `rename_to_output`, `linear_combination`, `convert_units`, `time_mean`, `set_time_bounds`,
+- **Units are derived, never declared.** Each step's result units follow from its input's: `linear_combination`
+  adds terms in the first term's units (others converted; terms that measure different things are refused), and
+  `deaccumulate` divides by the accumulation period in seconds, so `J m-2` becomes `J m-2 s-1`. The period is set
+  by the model's time step and output frequency (LR 1 hour, HR 6 hours), not by the variable, so it is set once in
+  the run file (`[model] accumulation_period`); a step's own `period` overrides it for one rule. `convert_units` then
+  goes to the table's units. A forgotten or wrong step shows up as a units error (`can't convert 'J m-2' to
+  'W m-2'`), not as numbers off by 3600. pycmor's rules write the factor and the result units by hand
+  (`lr_terms` ±1/3600 with `lr_units`); nothing checks that the two agree.
+- Built-ins: `rename_to_output`, `linear_combination`, `deaccumulate`, `convert_units`, `time_mean`, `set_time_bounds`,
   `set_time_midpoint`, `set_spatial_bounds`, `select_pressure_levels`, `set_scalar_coordinates`,
   `set_coordinate_attributes`, `set_variable_attributes`.
 - A step refuses what it can't do honestly: `time_mean` refuses incomplete periods (24 of 29 February days) and
@@ -248,7 +259,7 @@ into the CF `history` attribute when the file is written.
   the common part. Gaps and duplicates are named as ranges before any step runs (`missing 2000-03..2000-05,
   2001-11`), stepping through the data's own calendar, for daily, monthly and yearly input. The model's global
   attributes are dropped; variable attributes (units) are kept. (`xr.merge(combine_attrs="drop")` drops both.)
-- **Run file:** `[input] directory, years` and `[output] root, time_units`, paths relative to the run file.
+- **Run file:** `[model] accumulation_period`, `[input] directory, years, units` (the model's units table) and `[output] root, time_units`, paths relative to the run file.
   `cmorize(rule, run)` does validation, the vocabulary check, input, run and write, in that order: everything that
   can be checked without data is checked before the files are opened.
 - **Output:** `write(ds, contract, root)`. The contract is checked against the vocabularies and the data against every

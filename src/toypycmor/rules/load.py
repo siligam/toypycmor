@@ -41,9 +41,13 @@ A run file::
     nominal_resolution = "100 km"  # optional here, required to write
     license_id = "CC-BY-4.0"    # optional here, required to write
 
+    [model]                     # optional: how the model wrote its output
+    accumulation_period = "1 hour"  # for deaccumulate; set by time step and output frequency
+
     [input]                     # optional here, required to run
     directory = "outdata/oifs"  # relative to the run file
     years = [2000, 2009]        # optional: first and last year
+    units = "awiesm3.units:XIOS"  # optional: model units table for files without units
 
     [output]                    # optional here, required to run
     root = "cmorized"           # relative to the run file
@@ -63,12 +67,14 @@ from toypycmor.contract import (
     Grid,
     Input,
     InputSpec,
+    ModelSetup,
     OutputIdentity,
     Processing,
     TableError,
     VariableSpec,
 )
 from toypycmor.rules.model import Rule, RunConfig, StepCall
+from toypycmor.units import UnitsError, duration_seconds
 
 _STEP_NAME = re.compile(r"[A-Za-z_]\w*|[A-Za-z_][\w.]*:[A-Za-z_]\w*")
 
@@ -300,7 +306,18 @@ def load_run(path: str | Path) -> RunConfig:
                 nominal_resolution=resolution,
                 license_id=license_id,
             )
-    input_dir, years = _input_table(top.table("input", required=False), path.parent)
+    model = ModelSetup()
+    model_table = top.table("model", required=False)
+    if model_table is not None:
+        period = model_table.get("accumulation_period", str, required=False)
+        model_table.finish()
+        if period is not None:
+            try:
+                duration_seconds(period)
+            except UnitsError as err:
+                model_table._problem("accumulation_period", str(err))
+            model = ModelSetup(accumulation_period=period)
+    input_dir, years, units_table = _input_table(top.table("input", required=False), path.parent)
     output_root, time_units = None, None
     output = top.table("output", required=False)
     if output is not None:
@@ -314,19 +331,26 @@ def load_run(path: str | Path) -> RunConfig:
     assert identity is not None
     return RunConfig(
         identity,
+        model=model,
         input_dir=input_dir,
         years=years,
+        units_table=units_table,
         output_root=output_root,
         time_units=time_units or RunConfig.time_units,
         source=path,
     )
 
 
-def _input_table(table: _Table | None, base: Path) -> tuple[Path | None, tuple[int, int] | None]:
+def _input_table(
+    table: _Table | None, base: Path
+) -> tuple[Path | None, tuple[int, int] | None, str | None]:
     if table is None:
-        return None, None
+        return None, None, None
     directory = table.get("directory", str, required=True)
     value = table.get("years", list, required=False)
+    units = table.get("units", str, required=False)
+    if units is not None and not re.fullmatch(r"[\w.]+:\w+", units):
+        table._problem("units", f"expected 'module:name' of a units table, got {units!r}")
     table.finish()
     years = None
     if value is not None:
@@ -338,4 +362,4 @@ def _input_table(table: _Table | None, base: Path) -> tuple[Path | None, tuple[i
             table._problem("years", f"first year {value[0]} is after last year {value[1]}")
         else:
             years = (value[0], value[1])
-    return (base / directory if directory else None), years
+    return (base / directory if directory else None), years, units

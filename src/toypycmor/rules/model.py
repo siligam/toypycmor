@@ -1,7 +1,7 @@
 """What a rule file and a run file become after loading."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
@@ -10,6 +10,7 @@ from toypycmor.contract import (
     Contract,
     Grid,
     InputSpec,
+    ModelSetup,
     OutputIdentity,
     Processing,
     VariableSpec,
@@ -64,8 +65,10 @@ class Rule:
     steps: tuple[StepCall, ...]
     source: Path | None = None
 
-    def contract(self, identity: OutputIdentity) -> Contract:
-        return build_contract(self.variable, identity, self.inputs, self.grid, self.processing)
+    def contract(self, identity: OutputIdentity, model: ModelSetup | None = None) -> Contract:
+        return build_contract(
+            self.variable, identity, self.inputs, self.grid, self.processing, model
+        )
 
 
 @dataclass(frozen=True)
@@ -73,8 +76,10 @@ class RunConfig:
     """What all rules of a run share: the identity, where inputs are and outputs go."""
 
     identity: OutputIdentity
+    model: ModelSetup = field(default_factory=ModelSetup)
     input_dir: Path | None = None
     years: tuple[int, int] | None = None
+    units_table: str | None = None
     output_root: Path | None = None
     time_units: str = "days since 1850-01-01"
     source: Path | None = None

@@ -1,7 +1,7 @@
 """Static validation: wrong step lists are refused by name, before any data is read."""
 
 import pytest
-from conftest import EXAMPLES, IDENTITY
+from conftest import EXAMPLES, IDENTITY, MODEL
 
 from toypycmor.checks import CHECKS, Status, run_checks
 from toypycmor.pipeline import PipelineError, validate, validate_rule
@@ -43,7 +43,7 @@ def findings(contract, steps):
 @pytest.mark.usefixtures("awiesm3_steps")
 def test_the_examples_validate():
     for rule in load_rules(EXAMPLES / "rules"):
-        pipeline = validate_rule(rule, rule.contract(IDENTITY))
+        pipeline = validate_rule(rule, rule.contract(IDENTITY, MODEL))
         assert [s.position for s in pipeline.steps] == [c.position for c in rule.steps]
 
 
@@ -113,9 +113,8 @@ def test_step_and_parameter_mistakes_all_at_once(rsut_contract):
     assert findings(rsut_contract, steps) == [
         "[1 linear_combination] parameters (linear_combination): terms[1].factor: "
         "expected float, got str '1/3600'",
-        "[1 linear_combination] parameters (linear_combination): units: missing",
-        "[1 linear_combination] parameters (linear_combination): unit: unknown parameter; "
-        "did you mean 'units'?",
+        "[1 linear_combination] parameters (linear_combination): unit: unknown parameter "
+        "(parameters: terms)",
         "[2 rename_to_output] parameters (rename_to_output): input: 'rsut' is not an input of "
         "this rule (inputs: tisr, tsr)",
         "[3 convert_units] parameters (convert_units): to: convert_units takes no parameters",
@@ -128,25 +127,26 @@ def test_step_and_parameter_mistakes_all_at_once(rsut_contract):
     ]
 
 
-def test_linear_combination_checks_its_terms(rsut_contract, tas_contract):
+def test_linear_combination_checks_its_terms(rsut_contract):
     terms = [{"input": "tisr", "factor": 1}, {"input": "tisr", "factor": -1}]
-    found = findings(rsut_contract, [("linear_combination", {"terms": terms, "units": "W m-9x"})])
+    found = findings(rsut_contract, [("linear_combination", {"terms": terms})])
     assert any("terms[2].input: 'tisr' appears twice" in f for f in found)
-    assert any("units: can't parse units 'W m-9x'" in f for f in found)
-    # An input without expected units: nothing would check what the factor assumes.
-    contract = load_rule(EXAMPLES / "rules" / "tas.toml").contract(IDENTITY)
-    unchecked = contract.inputs["2t"].__class__("2t")
-    contract = contract.__class__(
-        contract.variable,
-        contract.identity,
-        contract.inputs.__class__([unchecked]),
-        contract.grid,
-        contract.processing,
-    )
-    found = findings(
-        contract, [("linear_combination", {"terms": [terms[0] | {"input": "2t"}], "units": "K"})]
-    )
-    assert any("'2t' has no expected units in the rule" in f for f in found)
+
+
+@pytest.mark.parametrize(
+    ("period", "message"),
+    [
+        ("1 metre", "period: '1 metre' is not a duration"),
+        ("0 s", "period: '0 s' is not a positive duration"),
+        ("an hour", "period: can't parse duration 'an hour'"),
+        (None, "period: no accumulation period: set [model] accumulation_period in the run file"),
+    ],
+)
+def test_deaccumulate_checks_its_period(rsut_contract, period, message):
+    steps = [("linear_combination", {"terms": [{"input": "tisr", "factor": 1}]})]
+    params = {} if period is None else {"period": period}
+    found = findings(rsut_contract, [*steps, ("deaccumulate", params)])
+    assert any(message in f for f in found), found
 
 
 def test_the_rule_is_named_in_the_error(tmp_path):
@@ -159,7 +159,7 @@ def test_the_rule_is_named_in_the_error(tmp_path):
     path.write_text(text)
     rule = load_rule(path)
     with pytest.raises(PipelineError, match=rf"rule 'ta' \({path}\):\n  \[4 set_time_bound\]"):
-        validate_rule(rule, rule.contract(IDENTITY))
+        validate_rule(rule, rule.contract(IDENTITY, MODEL))
 
 
 def test_empty_list(tas_contract):

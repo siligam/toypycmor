@@ -9,12 +9,17 @@ Not a step: it sits before the steps, like ``write`` sits after them.
 - ``years`` (first, last) selects time steps; asking for years the files don't have is an error.
 - Named inputs are merged with ``join="exact"``: inputs that don't share their coordinates
   (one month short) are refused, never silently cut to the common part.
+- Variables without a units attribute get theirs from the model's units table, if the run names
+  one (``awiesm3.units:XIOS``): filled in only where missing, never over a file's own units, and
+  reported by the input check.
 - Gaps and duplicates are refused with the periods named (``2000-03..2000-05``), for daily,
   monthly and yearly input. Other spacings aren't gap-checked yet.
 """
 
+import importlib
 import itertools
 import re
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +30,7 @@ import xarray as xr
 from toypycmor.checks.roles import is_datetime_like
 from toypycmor.contract import Contract, Input
 from toypycmor.timeaxis import next_period, period_start
+from toypycmor.units import UnitsError, parse_units
 
 
 class InputError(RuntimeError):
@@ -46,12 +52,39 @@ def find_files(directory: Path, spec: Input) -> list[Path]:
     return files
 
 
+def load_units_table(ref: str) -> dict[str, str]:
+    """``"awiesm3.units:XIOS"`` -> that mapping of variable name to units, checked."""
+    module_name, _, attr = ref.partition(":")
+    try:
+        module = importlib.import_module(module_name)
+    except ImportError as err:
+        raise InputError(f"units table {ref!r}: can't import {module_name!r}: {err}") from err
+    table = getattr(module, attr, None)
+    if not isinstance(table, Mapping):
+        raise InputError(f"units table {ref!r}: {attr!r} is not a mapping in {module_name!r}")
+    problems = []
+    for name, units in table.items():
+        try:
+            parse_units(str(units))
+        except UnitsError as err:
+            problems.append(f"{name}: {err}")
+    if problems:
+        raise InputError(f"units table {ref!r}: " + "; ".join(problems))
+    return {str(k): str(v) for k, v in table.items()}
+
+
 def _time_dim(ds: xr.Dataset) -> str | None:
     dims = [str(d) for d in ds.dims if d in ds.coords and is_datetime_like(ds[d].values)]
     return dims[0] if len(dims) == 1 else None
 
 
-def _open(directory: Path, spec: Input, years: tuple[int, int] | None) -> xr.Dataset:
+def _open(
+    directory: Path,
+    spec: Input,
+    years: tuple[int, int] | None,
+    units: Mapping[str, str],
+    units_source: str,
+) -> xr.Dataset:
     files = find_files(directory, spec)
     ds = xr.open_mfdataset(
         files,
@@ -68,6 +101,9 @@ def _open(directory: Path, spec: Input, years: tuple[int, int] | None) -> xr.Dat
             f"(has: {', '.join(map(str, ds.data_vars))})"
         )
     ds = ds[[spec.variable]]
+    if "units" not in ds[spec.variable].attrs and spec.variable in units:
+        ds[spec.variable] = ds[spec.variable].assign_attrs(units=units[spec.variable])
+        ds.encoding["units_assumed"] = {spec.variable: units_source}
     time = _time_dim(ds)
     if years is not None:
         if time is None:
@@ -162,13 +198,20 @@ def open_inputs(
     directory: str | Path,
     *,
     years: tuple[int, int] | None = None,
+    units_table: str | None = None,
 ) -> xr.Dataset:
-    """Open every named input of the contract, merged into one lazy dataset."""
+    """Open every named input of the contract, merged into one lazy dataset.
+
+    ``units_table`` (``"module:name"``) fills in units the files lack.
+    """
     directory = Path(directory)
+    units = load_units_table(units_table) if units_table else {}
+    assumed: dict[str, str] = {}
     parts = []
     sources: dict[str, list[str]] = {}
     for spec in contract.inputs.values():
-        ds = _open(directory, spec, years)
+        ds = _open(directory, spec, years, units, units_table or "")
+        assumed |= ds.encoding.get("units_assumed", {})
         _check_gaps(ds, spec.name, years)
         sources[spec.name] = ds.encoding["source_files"]
         parts.append(ds)
@@ -180,4 +223,5 @@ def open_inputs(
         raise InputError(f"inputs {names} don't share their coordinates: {err}") from err
     merged.attrs = {}  # the model's global attributes don't describe the CMIP7 output
     merged.encoding["source_files"] = sources
+    merged.encoding["units_assumed"] = assumed
     return merged

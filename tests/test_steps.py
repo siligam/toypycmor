@@ -1,17 +1,20 @@
 """Steps: each makes its checks true, the four cases come out compliant, inputs stay untouched."""
 
 import copy
+import dataclasses
 
 import dask.array as da
 import numpy as np
 import pytest
 import xarray as xr
-from conftest import EXAMPLES, IDENTITY, XIOS_PLEV_HPA
+from conftest import EXAMPLES, IDENTITY, MODEL, XIOS_PLEV_HPA
 from test_check_cost import CountingSource
 
 from toypycmor.checks import CHECKS, Status, run_checks
-from toypycmor.pipeline import Pipeline, validate_rule
+from toypycmor.contract import Input, InputSpec, ModelSetup
+from toypycmor.pipeline import Pipeline, validate, validate_rule
 from toypycmor.rules import load_rule
+from toypycmor.run import RunError
 from toypycmor.run import run as run_pipeline
 from toypycmor.steps import StepError, resolve_step, step
 from toypycmor.steps.builtin import BUILTIN
@@ -19,7 +22,7 @@ from toypycmor.steps.builtin import BUILTIN
 
 def pipeline(name: str) -> Pipeline:
     rule = load_rule(EXAMPLES / "rules" / f"{name}.toml")
-    return validate_rule(rule, rule.contract(IDENTITY))
+    return validate_rule(rule, rule.contract(IDENTITY, MODEL))
 
 
 def run(p: Pipeline, ds: xr.Dataset) -> xr.Dataset:
@@ -112,6 +115,56 @@ def test_values(make_xios):
 
 
 # --- single steps -------------------------------------------------------------------------
+
+
+def _rsut(*, without: str = "", tsr_unchecked: bool = False) -> Pipeline:
+    """The rsut list, optionally without one step or without the rule's units for ``tsr``."""
+    rule = load_rule(EXAMPLES / "rules" / "rsut.toml")
+    contract = rule.contract(IDENTITY, MODEL)
+    if tsr_unchecked:
+        tisr, tsr = contract.inputs["tisr"], contract.inputs["tsr"]
+        contract = dataclasses.replace(
+            contract, inputs=InputSpec([tisr, Input(tsr.name, tsr.variable)])
+        )
+    return validate(contract, [c for c in rule.steps if c.name != without])
+
+
+@pytest.mark.usefixtures("awiesm3_steps")
+def test_a_forgotten_deaccumulation_stops_at_the_units(make_xios):
+    with pytest.raises(RunError, match=r"convert_units.*can't convert 'J m-2' to 'W m-2'"):
+        run(_rsut(without="deaccumulate"), inputs("rsut", make_xios))
+
+
+@pytest.mark.usefixtures("awiesm3_steps")
+def test_linear_combination_converts_terms_to_the_first_ones_units(make_xios):
+    raw = make_xios({"tisr": "J m-2", "tsr": "kJ m-2"})
+    out = run(_rsut(tsr_unchecked=True), raw)
+    expected = (raw["tisr"] - 1000 * raw["tsr"]).values / 3600
+    np.testing.assert_allclose(out["rsut"].values, expected, rtol=1e-6)
+
+
+@pytest.mark.usefixtures("awiesm3_steps")
+def test_linear_combination_refuses_terms_that_measure_different_things(make_xios):
+    raw = make_xios({"tisr": "J m-2", "tsr": "K"})
+    with pytest.raises(RunError, match=r"tsr: can't convert 'K' to 'J m-2'.*same thing"):
+        run(_rsut(tsr_unchecked=True), raw)
+
+
+@pytest.mark.usefixtures("awiesm3_steps")
+def test_deaccumulate_period_from_the_run_or_the_step(make_xios):
+    raw = inputs("rsut", make_xios)
+    hourly = run(pipeline("rsut"), raw)["rsut"].values
+    rule = load_rule(EXAMPLES / "rules" / "rsut.toml")
+    six_hourly = rule.contract(IDENTITY, ModelSetup(accumulation_period="6 h"))
+    out = run(validate_rule(rule, six_hourly), raw)["rsut"].values
+    np.testing.assert_allclose(out, hourly / 6, rtol=1e-6)
+    # A step's own period wins over the run's (one rule written differently).
+    steps = [
+        dataclasses.replace(c, params={"period": "1 hour"}) if c.name == "deaccumulate" else c
+        for c in rule.steps
+    ]
+    out = run(validate(six_hourly, steps), raw)["rsut"].values
+    np.testing.assert_allclose(out, hourly, rtol=1e-6)
 
 
 def test_convert_units_celsius(tas_contract, make_xios):

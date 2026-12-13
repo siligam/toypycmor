@@ -27,10 +27,10 @@ def test_steps_keep_order_and_parameters():
     assert rsut.steps[1].is_model_step and not rsut.steps[0].is_model_step
     combo = rsut.steps[0]
     assert combo.position == 1
-    assert combo.params["units"] == "W m-2"
-    assert [t["input"] for t in combo.params["terms"]] == ["tisr", "tsr"]
+    assert [(t["input"], t["factor"]) for t in combo.params["terms"]] == [("tisr", 1), ("tsr", -1)]
+    assert rsut.steps[2].name == "deaccumulate" and rsut.steps[2].params == {}  # period: run file
     with pytest.raises(TypeError):
-        combo.params["units"] = "K"  # ty: ignore[invalid-assignment]
+        combo.params["terms"] = ()  # ty: ignore[invalid-assignment]
 
 
 def test_run_file_and_contract(tas_contract, make_cmorized):

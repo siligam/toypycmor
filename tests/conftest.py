@@ -16,10 +16,12 @@ from toypycmor.contract import (
     Grid,
     Input,
     InputSpec,
+    ModelSetup,
     OutputIdentity,
     build_contract,
 )
 
+MODEL = ModelSetup(accumulation_period="1 hour")  # as examples/awiesm3/run.toml
 IDENTITY = OutputIdentity(
     activity_id="CMIP",
     institution_id="AWI",
@@ -200,7 +202,8 @@ def xios(
     shape = tuple(ds.sizes[d] for d in dims)
     rng = np.random.default_rng(seed)
     for name, units in variables.items():
-        ds[name] = (dims, (rng.random(shape) * 100).astype("float32"), {"units": units})
+        attrs = {} if units is None else {"units": units}  # None: a file without units
+        ds[name] = (dims, (rng.random(shape) * 100).astype("float32"), attrs)
         ds[name].encoding["coordinates"] = "time_centered"
     return ds
 

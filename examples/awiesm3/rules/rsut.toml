@@ -1,5 +1,7 @@
 # TOA outgoing shortwave: incoming minus net, de-accumulated from J m-2 per hour to W m-2.
-# pycmor: same file, rule rsut (lr_terms with coefficients +-1/3600).
+# pycmor: same file, rule rsut (lr_terms with coefficients +-1/3600). Here the 1/3600 is a
+# named step: the units follow (J m-2 -> J m-2 s-1 -> W m-2) instead of being declared.
+# The period is a fact about the model run, set once in run.toml.
 [rule]
 name = "rsut"
 compound_name = "atmos.rsut.tavg-u-hxy-u.mon.glb"
@@ -19,13 +21,11 @@ description = "OpenIFS TCO95 interpolated by XIOS to 400 longitude x 192 latitud
 # Combine first: until then there is no output variable whose dimensions could be checked.
 [[steps]]
 step = "linear_combination"
-terms = [
-  { input = "tisr", factor = 2.777777777777778e-4 },
-  { input = "tsr", factor = -2.777777777777778e-4 },
-]
-units = "W m-2"
+terms = [{ input = "tisr", factor = 1 }, { input = "tsr", factor = -1 }]
 [[steps]]
 step = "awiesm3.steps:xios_time"
+[[steps]]
+step = "deaccumulate"  # over the run file's [model] accumulation_period
 [[steps]]
 step = "convert_units"
 [[steps]]

@@ -2,7 +2,14 @@
 
 from toypycmor.contract.compound import CompoundName, CompoundNameError
 from toypycmor.contract.contract import Contract, build_contract
-from toypycmor.contract.parts import Grid, Input, InputSpec, OutputIdentity, Processing
+from toypycmor.contract.parts import (
+    Grid,
+    Input,
+    InputSpec,
+    ModelSetup,
+    OutputIdentity,
+    Processing,
+)
 from toypycmor.contract.variable import Axis, TableError, VariableSpec
 
 __all__ = [
@@ -13,6 +20,7 @@ __all__ = [
     "Grid",
     "Input",
     "InputSpec",
+    "ModelSetup",
     "OutputIdentity",
     "Processing",
     "TableError",

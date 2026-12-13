@@ -97,6 +97,18 @@ class Grid:
 
 
 @dataclass(frozen=True)
+class ModelSetup:
+    """Facts about how the model run wrote its output, shared by all rules of a run.
+
+    ``accumulation_period``: how long accumulated fields (radiation, precipitation) accumulate
+    before each output, as a duration (``"1 hour"``). Set by the model's time step and output
+    frequency, not by the variable, so it lives in the run file, not in every rule.
+    """
+
+    accumulation_period: str | None = None
+
+
+@dataclass(frozen=True)
 class Processing:
     """Processing choices with defaults.
 

@@ -18,7 +18,7 @@ def cmorize(
     """
     if config.input_dir is None or config.output_root is None:
         raise ValueError("the run file needs [input] directory and [output] root")
-    contract = rule.contract(config.identity)
+    contract = rule.contract(config.identity, config.model)
     pipeline = validate_rule(rule, contract)
     problems = cv.check_contract(contract)
     if problems:
@@ -26,7 +26,7 @@ def cmorize(
             f"rule {rule.name!r} fails the CMIP7 vocabularies",
             [Finding("vocabulary", contract.output_name, p) for p in problems],
         )
-    ds = open_inputs(contract, config.input_dir, years=config.years)
+    ds = open_inputs(contract, config.input_dir, years=config.years, units_table=config.units_table)
     result = run(pipeline, ds)
     return write(
         result.dataset,

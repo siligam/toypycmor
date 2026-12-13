@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 import numpy as np
 import pytest
-from conftest import EXAMPLES, GRID, IDENTITY, TAS
+from conftest import EXAMPLES, GRID, IDENTITY, MODEL, TAS
 
 from toypycmor import cv
 from toypycmor.contract import Grid, Input, InputSpec, build_contract
@@ -18,7 +18,7 @@ def contract(compound=TAS, identity=IDENTITY, grid=GRID):
 
 def test_the_awi_examples_pass():
     for rule in load_rules(EXAMPLES / "rules"):
-        assert cv.check_contract(rule.contract(IDENTITY)) == [], rule.name
+        assert cv.check_contract(rule.contract(IDENTITY, MODEL)) == [], rule.name
 
 
 def test_mistakes_are_named():
