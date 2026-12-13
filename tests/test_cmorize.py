@@ -87,7 +87,7 @@ def test_vocabulary_problems_stop_before_reading(tmp_path):
 def test_run_file_paths(tmp_path):
     path = tmp_path / "run.toml"
     path.write_text(
-        (EXAMPLES / "run.toml").read_text()
+        (EXAMPLES / "run.toml").read_text().split("\n[input]")[0]
         + '\n[input]\ndirectory = "outdata"\nyears = [2000, 2009]\nunits = "awiesm3.units:XIOS"\n'
         + '\n[output]\nroot = "cmor"\n'
     )

@@ -17,5 +17,13 @@ uv run pytest
 esgvoc keeps the database under `~/.local/share/esgvoc`; set `ESGVOC_HOME` to put it elsewhere.
 toypycmor refuses to write with any other database version.
 
-The AWI-ESM3 examples are in `examples/awiesm3/`: a run file, four rules, and the model step
-`awiesm3.steps:xios_time` (put `examples/awiesm3` on `PYTHONPATH` to use it).
+The AWI-ESM3 examples are in `examples/awiesm3/`: a run file, four rules, the model step
+`awiesm3.steps:xios_time` and a units table. [docs/tutorial.md](docs/tutorial.md) walks through
+them with synthetic data:
+
+```sh
+uv run python examples/awiesm3/make_demo_input.py
+cd examples/awiesm3
+uv run toypycmor diagnose run.toml rules/rsut.toml
+uv run toypycmor cmorize run.toml rules/tas.toml rules/rsut.toml rules/ta.toml
+```

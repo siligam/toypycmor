@@ -293,7 +293,7 @@ src/toypycmor/
 tests/
   acceptance/    the four cases
 examples/awiesm3/  rules as TOML, the model step module
-docs/            tutorial, lessons
+docs/            tutorial
 ```
 
 Dependencies point one way: `contract` ← `checks` ← `steps` ← `validate` ← `run` ← `io`.
@@ -325,8 +325,6 @@ on write; `_FillValue` on coordinates and bounds.
 
 ## Lessons
 
-Longer version in `docs/lessons.md`.
-
 - Check the real data, not the declarations. Every useful catch came from that.
 - Checks must find variables by role. Looking up the output name made every check before the rename unanswerable,
   and the workaround (a dry run as referee) ran everything twice.
@@ -350,7 +348,9 @@ Each step ends with tests passing and, from step 5 on, the acceptance cases runn
 6. Writing: esgvoc file names, atomic write, reopen check.
 7. Input edge.
 8. Daily → monthly mean, then `ta`.
-9. `diagnose`, tutorial, lessons.
+9. `diagnose` and tutorial. `diagnose(rule, run)` reports every stage it can reach (rule, vocabulary, each
+   input, run) instead of stopping at the first; `toypycmor diagnose|cmorize RUN RULE...` on the command line,
+   which also refuses two rules writing the same output before anything runs. Tutorial in `docs/tutorial.md`.
 
 ## Pinned versions
 

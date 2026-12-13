@@ -43,12 +43,12 @@ def find_files(directory: Path, spec: Input) -> list[Path]:
     try:
         pattern = re.compile(spec.pattern)
     except re.error as err:
-        raise InputError(f"input {spec.name!r}: bad pattern {spec.pattern!r}: {err}") from err
+        raise InputError(f"input {spec.name!r}: bad pattern '{spec.pattern}': {err}") from err
     if not directory.is_dir():
         raise InputError(f"input directory {directory} does not exist")
     files = sorted(p for p in directory.iterdir() if p.is_file() and pattern.search(p.name))
     if not files:
-        raise InputError(f"input {spec.name!r}: no file in {directory} matches {spec.pattern!r}")
+        raise InputError(f"input {spec.name!r}: no file in {directory} matches '{spec.pattern}'")
     return files
 
 
@@ -193,6 +193,58 @@ def _check_gaps(ds: xr.Dataset, name: str, years: tuple[int, int] | None) -> Non
         raise InputError(f"input {name!r}: missing {', '.join(missing)}")
 
 
+def open_input(
+    directory: Path,
+    spec: Input,
+    *,
+    years: tuple[int, int] | None = None,
+    units: Mapping[str, str] | None = None,
+    units_source: str = "",
+) -> xr.Dataset:
+    """One named input: its files, opened lazily, units filled from ``units``, gaps refused."""
+    ds = _open(Path(directory), spec, years, units or {}, units_source)
+    _check_gaps(ds, spec.name, years)
+    return ds
+
+
+def _describe(values: np.ndarray) -> str:
+    first, last = values[0], values[-1]
+    if np.issubdtype(values.dtype, np.datetime64):
+        first, last = (np.datetime_as_string(v, unit="D") for v in (first, last))
+    return f"{values.size} values, {first} .. {last}"
+
+
+def _differences(names: list[str], parts: list[xr.Dataset]) -> str:
+    """'time_counter: tisr 24 values, 2000-01-16 .. 2001-12-16; tsr 36 values, ...'."""
+    out = []
+    dims = {str(d) for p in parts for d in p.dims if d in p.coords}
+    for dim in sorted(dims):
+        have = [(n, p[dim].values) for n, p in zip(names, parts, strict=True) if dim in p.coords]
+        if any(not np.array_equal(have[0][1], v) for _, v in have[1:]):
+            out.append(f"{dim}: " + "; ".join(f"{n} {_describe(v)}" for n, v in have))
+    return " | ".join(out)
+
+
+def merge_inputs(contract: Contract, parts: list[xr.Dataset]) -> xr.Dataset:
+    """The named inputs as one dataset; inputs that don't line up exactly are refused."""
+    try:
+        # combine_attrs also applies to each variable's attributes: "drop" would lose units.
+        merged = xr.merge(parts, join="exact", compat="override", combine_attrs="override")
+    except ValueError as err:
+        names = ", ".join(contract.inputs)
+        detail = _differences(list(contract.inputs), parts) or str(err)
+        raise InputError(f"inputs {names} don't share their coordinates: {detail}") from err
+    merged.attrs = {}  # the model's global attributes don't describe the CMIP7 output
+    merged.encoding["source_files"] = {
+        spec.name: p.encoding["source_files"]
+        for spec, p in zip(contract.inputs.values(), parts, strict=True)
+    }
+    merged.encoding["units_assumed"] = {
+        k: v for p in parts for k, v in p.encoding.get("units_assumed", {}).items()
+    }
+    return merged
+
+
 def open_inputs(
     contract: Contract,
     directory: str | Path,
@@ -204,24 +256,9 @@ def open_inputs(
 
     ``units_table`` (``"module:name"``) fills in units the files lack.
     """
-    directory = Path(directory)
     units = load_units_table(units_table) if units_table else {}
-    assumed: dict[str, str] = {}
-    parts = []
-    sources: dict[str, list[str]] = {}
-    for spec in contract.inputs.values():
-        ds = _open(directory, spec, years, units, units_table or "")
-        assumed |= ds.encoding.get("units_assumed", {})
-        _check_gaps(ds, spec.name, years)
-        sources[spec.name] = ds.encoding["source_files"]
-        parts.append(ds)
-    try:
-        # combine_attrs also applies to each variable's attributes: "drop" would lose units.
-        merged = xr.merge(parts, join="exact", compat="override", combine_attrs="override")
-    except ValueError as err:
-        names = ", ".join(contract.inputs)
-        raise InputError(f"inputs {names} don't share their coordinates: {err}") from err
-    merged.attrs = {}  # the model's global attributes don't describe the CMIP7 output
-    merged.encoding["source_files"] = sources
-    merged.encoding["units_assumed"] = assumed
-    return merged
+    parts = [
+        open_input(Path(directory), spec, years=years, units=units, units_source=units_table or "")
+        for spec in contract.inputs.values()
+    ]
+    return merge_inputs(contract, parts)

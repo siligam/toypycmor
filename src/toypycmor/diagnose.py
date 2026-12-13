@@ -1,0 +1,213 @@
+"""Diagnose a rule against real input: everything ``cmorize`` would find, without writing.
+
+``cmorize`` stops at the first stage that fails. ``diagnose`` goes through every stage it can and
+reports each one, so a new rule can be fixed in one pass instead of one error at a time:
+
+1. **rule**: the step list validates (steps exist, parameters, requires/provides/invalidates).
+2. **vocabulary**: the identity, grid label and compound name against the CMIP7 vocabularies.
+3. **inputs**: each named input on its own (files, variable, units, years, gaps), then the merge.
+   It also says what each input looks like, which is what to compare with the rule.
+4. **run**: the steps on the lazy data, with every per-step check; where it stops and why.
+
+A failed rule or input stage skips the run (there is nothing to run); a vocabulary problem
+doesn't. Nothing is written, so the checks on the written file are not part of the report.
+"""
+
+from dataclasses import dataclass, field
+from enum import StrEnum
+from pathlib import Path
+
+import numpy as np
+import xarray as xr
+
+from toypycmor import cv
+from toypycmor.checks import Finding, run_checks
+from toypycmor.contract import Contract, Input
+from toypycmor.pipeline import Pipeline, PipelineError, validate
+from toypycmor.rules import Rule, RunConfig
+from toypycmor.run import RunError, StepRecord, run
+from toypycmor.sources import (
+    InputError,
+    _frequency,
+    _time_dim,
+    load_units_table,
+    merge_inputs,
+    open_input,
+)
+
+
+class Status(StrEnum):
+    OK = "ok"
+    FAILED = "failed"
+    SKIPPED = "skipped"
+
+
+@dataclass(frozen=True)
+class Stage:
+    name: str
+    status: Status
+    findings: tuple[Finding, ...] = ()
+    notes: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class InputSummary:
+    """What one named input looks like on disk."""
+
+    name: str
+    files: tuple[str, ...] = ()
+    shape: str = ""
+    units: str = ""
+    time: str = ""
+    error: str = ""
+
+    def lines(self) -> list[str]:
+        out = [self.name]
+        if self.files:
+            names = [Path(f).name for f in self.files]
+            span = names[0] if len(names) == 1 else f"{names[0]} .. {names[-1]}"
+            out.append(f"{len(names)} file(s): {span}")
+        out += [x for x in (self.shape, self.units, self.time, self.error) if x]
+        return out
+
+
+@dataclass(frozen=True)
+class Diagnosis:
+    rule: str
+    compound_name: str
+    stages: tuple[Stage, ...]
+    inputs: tuple[InputSummary, ...] = ()
+    record: tuple[StepRecord, ...] = field(default=())
+
+    @property
+    def ok(self) -> bool:
+        return all(s.status is Status.OK for s in self.stages)
+
+    def __getitem__(self, name: str) -> Stage:
+        return next(s for s in self.stages if s.name == name)
+
+    def __str__(self) -> str:
+        lines = [f"rule {self.rule} -> {self.compound_name}"]
+        for stage in self.stages:
+            lines.append(f"  {stage.name:<11}{stage.status}")
+            lines += [f"    {f}" for f in stage.findings]
+            lines += [f"    note: {n}" for n in stage.notes]
+            if stage.name == "inputs":
+                for summary in self.inputs:
+                    first, *rest = summary.lines()
+                    lines.append(f"    {first}")
+                    lines += [f"      {x}" for x in rest]
+            if stage.name == "run" and self.record:
+                lines.append("    steps that ran:")
+                lines += [f"      {r}" for r in self.record]
+        lines.append("  not checked: the written file (diagnose writes nothing)")
+        return "\n".join(lines)
+
+
+def _summary(spec: Input, ds: xr.Dataset) -> InputSummary:
+    da = ds[spec.variable]
+    shape = f"{spec.variable}({', '.join(f'{d}={n}' for d, n in da.sizes.items())}) {da.dtype}"
+    units = str(da.attrs.get("units", "no units attribute"))
+    source = ds.encoding.get("units_assumed", {}).get(spec.variable)
+    if source:
+        units += f" (from {source})"
+    if spec.units:
+        units += f"; the rule expects {spec.units!r}"
+    time = ""
+    name = _time_dim(ds)
+    if name is not None:
+        values = ds[name].values
+        calendar = ds[name].encoding.get("calendar", "")
+        first, last = values[0], values[-1]
+        if np.issubdtype(values.dtype, np.datetime64):
+            first, last = (np.datetime_as_string(v, unit="D") for v in (first, last))
+        time = f"{name}: {first} .. {last}, {_frequency(values) or 'irregular'}"
+        time += f", {calendar}" if calendar else ""
+    return InputSummary(
+        spec.name, tuple(ds.encoding["source_files"]), shape, f"units: {units}", time
+    )
+
+
+def _rule_stage(rule: Rule, contract: Contract) -> tuple[Stage, Pipeline | None]:
+    try:
+        pipeline = validate(contract, rule.steps)
+    except PipelineError as err:
+        return Stage("rule", Status.FAILED, tuple(err.findings)), None
+    notes = []
+    if pipeline.assumed:
+        notes.append("assumed of the input: " + ", ".join(sorted(pipeline.assumed)))
+    return Stage("rule", Status.OK, notes=tuple(notes)), pipeline
+
+
+def _vocabulary_stage(contract: Contract) -> Stage:
+    problems = cv.check_contract(contract)
+    findings = tuple(Finding("vocabulary", contract.output_name, p) for p in problems)
+    return Stage("vocabulary", Status.FAILED if findings else Status.OK, findings)
+
+
+def _inputs_stage(
+    contract: Contract, config: RunConfig
+) -> tuple[Stage, tuple[InputSummary, ...], xr.Dataset | None]:
+    assert config.input_dir is not None
+    try:
+        units = load_units_table(config.units_table) if config.units_table else {}
+    except InputError as err:
+        return (
+            Stage("inputs", Status.FAILED, (Finding("input", "units table", str(err)),)),
+            (),
+            None,
+        )
+    findings, summaries, parts = [], [], []
+    for spec in contract.inputs.values():
+        try:
+            ds = open_input(
+                config.input_dir,
+                spec,
+                years=config.years,
+                units=units,
+                units_source=config.units_table or "",
+            )
+        except InputError as err:
+            findings.append(Finding("input", spec.name, str(err)))
+            summaries.append(InputSummary(spec.name, error=f"not opened: {err}"))
+            continue
+        summaries.append(_summary(spec, ds))
+        parts.append(ds)
+    merged = None
+    if not findings:
+        try:
+            merged = merge_inputs(contract, parts)
+        except InputError as err:
+            findings.append(Finding("input", ", ".join(contract.inputs), str(err)))
+    notes: tuple[str, ...] = ()
+    if merged is not None:
+        report = run_checks(merged, contract, scope="input")
+        notes = tuple(f"{r.name}: {r.message}" for r in report if r.passed and r.message)
+    status = Status.FAILED if findings else Status.OK
+    return Stage("inputs", status, tuple(findings), notes), tuple(summaries), merged
+
+
+def diagnose(rule: Rule, config: RunConfig) -> Diagnosis:
+    """Report every stage of ``cmorize(rule, config)`` that can run; write nothing."""
+    if config.input_dir is None:
+        raise ValueError("the run file needs [input] directory")
+    contract = rule.contract(config.identity, config.model)
+    stages = []
+    rule_stage, pipeline = _rule_stage(rule, contract)
+    stages += [rule_stage, _vocabulary_stage(contract)]
+    inputs_stage, summaries, ds = _inputs_stage(contract, config)
+    stages.append(inputs_stage)
+    record: tuple[StepRecord, ...] = ()
+    if pipeline is None or ds is None:
+        why = "the rule doesn't validate" if pipeline is None else "the inputs didn't open"
+        stages.append(Stage("run", Status.SKIPPED, notes=(f"skipped: {why}",)))
+    else:
+        try:
+            result = run(pipeline, ds)
+        except RunError as err:
+            record = err.record
+            stages.append(Stage("run", Status.FAILED, tuple(err.findings)))
+        else:
+            record = result.record
+            stages.append(Stage("run", Status.OK))
+    return Diagnosis(rule.name, str(contract.compound_name), tuple(stages), summaries, record)

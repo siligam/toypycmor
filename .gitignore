@@ -6,3 +6,6 @@ __pycache__/
 .mypy_cache/
 *.egg-info/
 site/
+
+# tutorial output
+examples/awiesm3/demo/
