@@ -1,0 +1,24 @@
+# Install once with: uv run pre-commit install
+# The hooks use the tools from the project's dev group (uv.lock), so they match CI and local runs.
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run ruff check
+        language: system
+        types_or: [python, jupyter]
+        require_serial: true
+      - id: ruff-format
+        name: ruff format --check
+        entry: uv run ruff format --check
+        language: system
+        types_or: [python, jupyter]
+        require_serial: true
+      - id: ty
+        name: ty check
+        # Whole project, notebooks included: a change in one file can break types in another.
+        entry: uv run ty check
+        language: system
+        types_or: [python, jupyter, toml]
+        pass_filenames: false
