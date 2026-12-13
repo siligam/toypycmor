@@ -1,217 +1,270 @@
 # toypycmor: design
 
-Draft, 2026-12-14. Second iteration. The first one (Aug–Dec 2026) is archived as
-`toypycmor-archive` on the NAS Forgejo, tag `archive-2026-12-14`.
+Second iteration, 2026-12-14. The first one (Aug–Dec 2026) is archived as `toypycmor-archive` on the NAS Forgejo,
+tag `archive-2026-12-14`.
 
 ## What this is
 
-A small prototype of an architecture for CMORization. It's meant as input for the joint AWI/DKRZ
-pycmor talks in February 2027, not as a pycmor replacement. pycmor has the model knowledge and the
-530 production rules; this repo shows a way to structure the core so that mistakes are caught
-early and by name.
+A small prototype of an architecture for CMORization. It's meant as input for the joint AWI/DKRZ pycmor talks in
+February 2027, not as a pycmor replacement. pycmor has the model knowledge and the production rules; this repo shows
+a way to structure the core so that mistakes are caught early and by name. It doesn't copy pycmor's decisions.
 
-It covers a few variables on regular grids (`tas` and `ta`, monthly). The acceptance test is a
-real production rule: AWI-ESM3 LR `tas` (OpenIFS `2t` via XIOS) from Jan's CMIP7 branch.
+It is driven by four real cases from the AWI-ESM3 LR rules (pycmor branch `feat/cmip7-awiesm3-veg-hr`,
+`awi-esm3-lr-variables/core_atm/`):
+
+| Case | What it tests |
+|------|---------------|
+| `atmos.tas.tavg-h2m-hxy-u.mon.glb` from OpenIFS `2t` | one input, rename, scalar coordinate (height 2 m) |
+| `atmos.rsut.tavg-u-hxy-u.mon.glb` = (`tisr` − `tsr`) / 3600 | two inputs, de-accumulation, J m-2 → W m-2 |
+| `tas` monthly from synthetic daily input | a time mean, which changes the time axis |
+| `atmos.ta.tavg-p19-hxy-air.mon.glb` | vertical axis, 19 pressure levels |
 
 ## The problem
 
-In pycmor a pipeline is an ordered list of steps, each `step(data, rule_spec) -> data`. Nothing
-says what a step needs from the data or what it guarantees afterwards. So:
+In pycmor a pipeline is an ordered list of steps, each `step(data, rule_spec) -> data`. Nothing says what a step
+needs from the data or what it guarantees afterwards. So:
 
-- a rule that skips a step, or has two steps in the wrong order, runs to the end and writes a file
-  that looks CMORized;
+- a rule that skips a step, or has two steps in the wrong order, runs to the end and writes a file that looks
+  CMORized;
 - config validation checks the YAML, not whether the pipeline makes sense (`validate.py`:
   `FIXME(PG): Should cross-check with pipelines.`);
 - compliance is found out after the compute, from the checker report, if the rule asks for it;
-- execution (Prefect, Dask) and model-specific code sit inside the core.
+- execution (Prefect, Dask) and model-specific code sit inside the core, and steps open files themselves.
 
 ## The idea in one paragraph
 
-A **contract** says what the output must look like, as a set of cheap named checks. **Steps**
-declare which checks they need before they run and which they make true. The user still writes
-the pipeline. The framework checks it when the config is loaded, checks the real data before and
-after every step, and checks the result again after writing. Reading, writing and running live at
-the edges, and model-specific steps come from plugins.
+A **contract** says what the output must look like, as a set of cheap named checks. **Steps** declare which checks
+they need, which they make true, and which they break. The user writes the pipeline. The framework checks it when
+the rule is loaded, before any data is read, then checks the real data before and after every step, and checks the
+written file again. Reading and writing live at the edges.
+
+## Rules
+
+One rule makes one output variable, from one or more named inputs. Rules are TOML files, checked against a schema
+on load; errors name the rule and the field.
+
+```toml
+[rule]
+name = "rsut"
+compound_name = "atmos.rsut.tavg-u-hxy-u.mon.glb"
+
+[inputs.tisr]
+pattern = 'atm_remapped_1m_tisr_1m_\d{4}-\d{4}\.nc$'
+units = "J m-2"
+
+[inputs.tsr]
+pattern = 'atm_remapped_1m_tsr_1m_\d{4}-\d{4}\.nc$'
+units = "J m-2"
+
+[grid]
+type = "regular"
+label = "gr"
+description = "OpenIFS TCO95 interpolated by XIOS to 400 x 192"
+
+[[steps]]
+step = "awiesm3.xios_time"          # model step: a module path, no registry overlay
+[[steps]]
+step = "linear_combination"
+terms = [{ input = "tisr", factor = 2.777777777777778e-4 }, { input = "tsr", factor = -2.777777777777778e-4 }]
+units = "W m-2"
+[[steps]]
+step = "set_variable_attributes"
+# ... the rest of the list
+```
+
+The experiment identity (activity, source, experiment, variant) comes from a separate run file, shared by all rules
+of a run. Several outputs from the same input (tas monthly, daily, max) are several rules.
 
 ## Contract
 
-A contract is built from four small frozen parts, each from its natural source:
+Built by `build_contract(rule, run)` from five small frozen parts:
 
 | Part | Built from | Holds |
 |------|------------|-------|
-| `VariableSpec` | CMIP7 data request (CMIP6 tables as fallback) | units, standard_name, cell_methods, dimensions, frequency |
-| `OutputIdentity` | experiment config + CVs via esgvoc | activity, source, experiment, variant, grid label, ... |
-| `InputSpec` | the rule (model side) | model variable name, expected units, time dimension |
-| `Processing` | rule or defaults | time method, tolerances, target levels, output dtype |
+| `VariableSpec` | compound name + vendored cmip7-cmor-tables | out_name, branded name, units, standard_name, cell_methods, dimensions, coordinate values, frequency, region, realm |
+| `OutputIdentity` | run file, checked with esgvoc | activity, source, experiment, variant, institution, license, ... |
+| `InputSpec` | the rule | named inputs: variable, file pattern, expected units |
+| `Grid` | the rule | grid type (`regular` for now), coordinate names, grid label, auxiliary files |
+| `Processing` | rule or defaults | output dtype, tolerances |
 
-There is one way to build it: `build_contract(variable, identity, input, processing)`.
+**Compound name.** The canonical form is `realm.root.branding.frequency.region`, lowercase, with dots:
+`atmos.tas.tavg-h2m-hxy-u.mon.glb`. Input in other case (`GLB`) is normalized. The branded name
+`tas_tavg-h2m-hxy-u` is derived. Frequency and region come from the name; everything else from the tables.
 
-From these parts come two sets of checks:
+**Tables.** The CMIP7 CMOR tables from WCRP-CMIP/cmip7-cmor-tables, tag `DR-1.2.2.6-v1.0.1`, are vendored
+(`CMIP7_<realm>.json`, `CMIP7_coordinate.json`). They are keyed by branded name and give the coordinate details the
+data request doesn't (height2m = 2 m, the plev19 values). AWI production uses the same tables. The CMIP7 data
+request API is only needed later, to check that a compound name is actually requested.
 
-- **Input checks**: expectations about the raw data, e.g. "`2t` is in K". They only check, never
-  act. If one fails, nothing runs. A hint may fill in a missing value, never overwrite one. (The
-  first iteration had a units hint that wrote `K` onto a file in °C, and every later check then
-  passed.)
-- **Output checks**: what CMOR requires, e.g. `units_correct`, `has_time_bounds`,
-  `coordinates_monotonic`, required global attributes. Some are ported from cc-plugin-wcrp.
+**Controlled vocabularies, file names and directories** come from esgvoc 7.4.0 with the database pinned
+(`cmip7.2.5.11`), stored under a configurable `ESGVOC_HOME`. It gives the terms, the required global attributes,
+the file name and directory templates, and a global-attribute validator. Nothing hand-written for CVs.
 
-**Cost rule:** a check reads metadata and small coordinate or bounds arrays, never the data
-variable. Then it's cheap on a login node, on lazy data, over a large archive. A test runs every
-registered check on lazy data and fails if one reads the data variable.
+## Checks
 
-`ds.cmor.check(contract)` returns, by name, which checks pass and which fail. It works on any
-dataset, including existing output.
+```python
+@check("units_correct")
+def units_correct(ds, ctx) -> CheckResult: ...
+
+CheckResult(name, status, subject, message)   # status: pass | fail | na
+```
+
+- **One global registry.** The contract decides which checks apply; a check that doesn't apply returns `na` (vertical
+  checks on `tas`). No per-contract closures.
+- **Variables by role.** A check looks up `output` or an input name through the contract, never by the output name.
+  Before the rename, `units_known` on input `2t` is still answerable.
+- **Input checks** are expectations about the raw data ("`2t` is in K"). They only check. A hint may fill in a
+  missing value, never overwrite one. (The first iteration had a units hint that wrote `K` onto a file in °C, and
+  every later check then passed.)
+- **Output checks** are what CMIP7 requires: units, standard_name, cell_methods, coordinates and bounds, global
+  attributes. Several are ported from cc-plugin-wcrp.
+- **Units compare by meaning** (`K` = `kelvin`), never as strings. A missing variable is `fail` or `na`, never a pass.
+- **Cost rule:** a check reads metadata and small coordinate or bounds arrays, never the data variable. A test runs
+  every check on Dask data and fails if one computes the data variable.
+- **Attestation.** Some properties can't be seen in the data: "is a time mean", "is de-accumulated". For those the
+  check only sees what a step wrote (`cell_methods`, units). That is said plainly where it applies.
+
+One `Finding` type (check, subject, message, step) is used by validation, `diagnose`, the run and the reopen check.
+
+`ds.cmor.check(contract)` returns the results by name. It works on any dataset, including existing output.
 
 ## Steps
 
-A step is a plain function `(ds, contract) -> ds`, with a declaration:
-
 ```python
-@step(requires={"has_variable", "units_known"}, provides={"units_correct"}, kind="data")
-def convert_units(ds, contract): ...
+@step(requires={"units_known"}, provides={"units_correct"}, kind="data", params=ConvertUnits)
+def convert_units(ds, ctx, params): ...
 ```
 
-- **`requires` / `provides`**: names of checks.
-- **One provider per check.** Two steps that provide the same check are an error, also across
-  plugins.
-- **`kind`**: `metadata` steps must not change the data variable. `data` steps may change it but
-  must stay lazy (no `.values`, no `.load()`). Both are enforced while running.
-- Steps never import Dask or Prefect, and they never do I/O.
+- A step is a plain function. It gets the dataset, a read-only context (contract, auxiliary resources) and its
+  typed parameters from the rule. It returns a dataset and passes nothing else on.
+- **`requires` / `provides` / `invalidates`**: names of checks. A time mean invalidates the time bounds; a regrid
+  invalidates the spatial bounds. Steps break checks on purpose, so they say so.
+- **`kind`**: `metadata` steps must not change the data variable; `data` steps may, and must stay lazy.
+- Two steps may provide the same check. The user picks one in the list.
+- Steps never open files and never import Dask or Prefect. Auxiliary files (mesh, weights, areacella) are opened at
+  the edge and handed in through the context.
+- Model steps live in ordinary modules and are named by module path in the rule.
 
-## Pipelines
+## Validation, before any data is read
 
-The user writes the step list, as in pycmor today. Before anything runs, it's validated:
+When a rule is loaded:
 
-- every step exists;
-- every step's `requires` is either true of the input or provided by an earlier step;
-- together the steps cover the contract.
+1. every step exists and its parameters match its schema;
+2. every step's `requires` is either an input expectation (assumed true here, checked first at run time) or provided
+   by an earlier step and not invalidated since;
+3. every check a step invalidates is provided again later;
+4. together the steps cover the contract.
 
-A mistake is reported by name ("`set_time_midpoint` needs `has_time_bounds`, which no earlier step
-provides"). If the static check refuses a list, a **dry run** on the real data decides: metadata
-steps really run, data steps only build the graph. That covers steps that bring along more than
-they declare (a rename that carries `units: K`).
+A mistake is reported by name: "`set_time_midpoint` needs `has_time_bounds`; `time_mean` invalidated it and no later
+step provides it again".
 
-`diagnose()` is the same dry run as a report: what's missing, which steps will run, which aren't
-needed, and where it would fail.
+`diagnose()` goes further and opens the inputs: which input checks fail, and a dry run of the list (metadata steps
+really run, data steps only build the graph) to show where the real data differs from the declarations.
 
-**Not automatic ordering.** The first iteration worked the order out from the declarations. That
-went wrong on the first real rule. Declarations say what a step makes true, not what else it
-changes, so the planner can't see side effects. A helper may *suggest* a list for the user to
-write down, but what runs is always the list the user wrote.
+## Running
 
-## While running
-
-Around every step:
+The input edge always gives Dask-backed data. Around every step:
 
 1. its `requires` is checked on the real data;
-2. it runs, with its `kind` enforced;
+2. it runs;
 3. its `provides` is checked on the result;
-4. any check that went from true to false is reported, naming this step and the step that had
-   made it true.
+4. a check that went from true to false and isn't in `invalidates` is reported, naming this step and the step that
+   had made it true;
+5. for a `metadata` step, the data variable must still be the same array (same Dask graph name).
 
-After the last step, the whole contract is checked. A run adds the step list to the CF `history`
-attribute.
+After the last step the whole contract is checked, and the step list goes into the CF `history` attribute.
 
 ## Edges
 
-Not steps, and kept out of the core:
+- **Input:** named inputs, file patterns, years → one lazy dataset, inputs merged with `join="exact"`. Gaps in
+  monthly data are named before any step runs.
+- **Output:** CMIP7 file name and directory from esgvoc. Each file is written atomically, reopened and checked
+  against the contract. Each file gets its own `tracking_id` and `creation_date`. The input calendar is kept.
 
-- **Input source**: directory, file pattern, years → lazy dataset. Gaps in monthly data are found
-  and named before any step runs.
-- **Output**: CMIP6 DRS directories and file names, files by years. Each file is written atomically,
-  reopened and checked against the contract. A rule is written all or nothing: files go to a
-  staging directory, and a manifest marks the rule as done.
-- **Run record**: the contract parts, the steps that ran, the input files (size, mtime), plugin
-  and toypycmor versions. It's enough to rerun the rule.
-- **Runner**: rules → (source → pipeline → output). Done rules are skipped without opening the
-  input. One failing rule doesn't stop the others.
-- **Memory estimate**: from chunk sizes and each step's data access, before compute. Optional
-  budget.
-- **Model plugins**: packages with an entry point (`toypycmor.models`) that adds steps. A rule
-  names its model, and its steps are added to the built-in ones. Plugin steps see a small
-  documented view of the contract, not the whole object.
+Later, when the core is settled (they exist in the archive): all-or-nothing output per rule with a manifest, a run
+record that can re-run a rule, a runner for many rules, a memory estimate before compute, model plugins as installed
+packages.
 
 ## Layout
 
 ```
 src/toypycmor/
-  checks/        contract parts, checks, build_contract   (no I/O, no Dask)
-  steps/         @step, registry, built-in steps
-  pipeline.py    validation, dry run, diagnose
-  run.py         per-step checking, kinds, history
-  io/            source, output layout, write, manifest, record
-  runner.py      many rules
-  plugins.py     entry points
+  checks/        CheckResult, Finding, registry, checks
+  contract/      compound name, parts, build_contract
+  data/          vendored cmip7-cmor-tables (tag in data/README.md)
+  rules/         TOML schema and loader
+  steps/         @step, built-in steps
+  validate.py    validation, diagnose
+  run.py         per-step checking, history
+  io/            input, output names, write
   accessor.py    ds.cmor
 tests/
-examples/awiesm3/   the acceptance rule and a demo plugin
-docs/               tutorial, lessons
+  acceptance/    the four cases
+examples/awiesm3/  rules as TOML, the model step module
+docs/            tutorial, lessons
 ```
 
-Dependencies point one way: `checks` ← `steps` ← `pipeline` ← `run` ← `io`/`runner`.
+Dependencies point one way: `contract` ← `checks` ← `steps` ← `validate` ← `run` ← `io`.
 
 ## Not in scope
 
-- Automatic step ordering as the way to run (see Pipelines).
-- Running independent steps in parallel and merging the results. In the first iteration 16 of 21
-  such pairs gave silently wrong results when merged, and the other 5 failed loudly. Dask already
-  makes the data work inside one run parallel.
-- More coverage (FESOM, hybrid levels, all variables). That's pycmor's job.
-- Porting pycmor's domain code. Where needed, call pycmor or compare against it in a test. Ported
-  code also brings its bugs along: the first iteration copied a DRS file-name bug that pycmor later
-  fixed.
+- Automatic step ordering. The first iteration worked the order out from the declarations; on the first real rule
+  it scheduled a units step that wasn't needed, because declarations don't show side effects. A helper may later
+  *suggest* a list; what runs is always the list the user wrote.
+- Running independent steps in parallel and merging the results. Dask already makes the data work parallel.
+- More coverage (FESOM, unstructured grids, hybrid levels). That's pycmor's job; the `Grid` part leaves room.
+- CMIP6 tables and DRS. CMIP7 first.
+- Porting pycmor's domain code. Where needed, call pycmor or compare against it in a test.
 - Prefect.
 
 ## From the first iteration
 
-Brought over, re-read, with their tests:
+Brought over, re-read and adapted, with their tests: frequency inference (`infer_freq`, as is); the check bodies;
+the step bodies and their helpers (time and spatial bounds, coordinate attributes, scalar coordinates); the per-step
+checking; static validation of a user-written list; the atomic write with reopen check; the input source with its
+gap check; chunking.
 
-- frequency inference (`infer_freq`, with the upstream bug fixed);
-- the checks and their cost test;
-- the step decorator, registry and one-provider rule;
-- the step-kind enforcement and the Dask load detection (it uses Dask internals: watch on
-  upgrades);
-- the edges (source, DRS, atomic write, manifest, record, runner);
-- the fixes the AWI demo found (stale `coordinates` encoding, no institution in file names).
+Left behind: the planner, `make_contract` and its 36 parameters, checks as closures, the CMIP6 CV code, YAML config,
+the parallel per-year writer, and the 20 plan and design documents.
 
-Left behind: the planner as the default, `make_contract` and its 36 parameters, the 20 plan and
-design documents.
+Regression tests carried over from bugs the first iteration found: stale `coordinates` encoding after a rename; no
+institution in file names; one `tracking_id` shared by all yearly files of a rule; the input calendar overwritten
+on write; `_FillValue` on coordinates and bounds.
 
-Lessons (longer version in `docs/lessons.md`):
+## Lessons
+
+Longer version in `docs/lessons.md`.
 
 - Check the real data, not the declarations. Every useful catch came from that.
+- Checks must find variables by role. Looking up the output name made every check before the rename unanswerable,
+  and the workaround (a dry run as referee) ran everything twice.
+- Steps break checks on purpose. Without `invalidates`, a time mean looks like a bug.
 - Input expectations are checks. A value that "helps" by overwriting hides wrong data.
-- xarray loses or overwrites metadata in surprising ways: `.encoding` drops after arithmetic, and
-  merges keep stale coordinates silently. Re-check after every step.
-- Plan order from a `set` depended on the hash seed. Anything iterated must be sorted.
+- Independent steps are not safe to run in parallel and merge: 16 of 21 such pairs gave silently wrong results.
+- xarray loses or overwrites metadata in surprising ways: `.encoding` drops after arithmetic, merges keep stale
+  coordinates. Re-check after every step.
+- Anything iterated must be sorted. Plan order from a `set` depended on the hash seed.
 
 ## Order of work
 
-Each step ends with the AWI `tas` rule running as far as the step goes.
+Each step ends with tests passing and, from step 5 on, the acceptance cases running as far as the step goes.
 
-1. Contract parts, checks, `ds.cmor.check`, cost test.
-2. Steps, registry, built-in steps for `tas`.
-3. Pipeline validation, dry run, `diagnose`.
-4. Per-step checks while running, kinds.
-5. Output: DRS, atomic write, reopen check, manifest, record.
-6. Input source, runner, AWI plugin as a package.
-7. `ta` (vertical levels), memory estimate.
-8. Tutorial and lessons.
+1. Skeleton: pyproject (uv, Python 3.14, ruff, ty for type checking, pytest with warnings as errors), vendored
+   tables.
+2. Contract and checks, `ds.cmor.check`, the cost test.
+3. TOML rules: schema, loader, the four cases as files.
+4. Steps and validation (`linear_combination` and `time_mean` are new).
+5. Running with per-step checks: `tas` and `rsut` in memory.
+6. Writing: esgvoc file names, atomic write, reopen check.
+7. Input edge.
+8. Daily → monthly mean, then `ta`.
+9. `diagnose`, tutorial, lessons.
 
-## Decisions
+## Pinned versions
 
-- **CMIP7 first.** Variables are keyed by the CMIP7 compound name
-  (`atmos.tas_tavg-h2m-hxy-u.mon.GLB`). The compound name gives frequency, region and the height
-  coordinate directly. CMIP6 tables are a second source behind the same small interface, which
-  returns a `VariableSpec`.
-- **Controlled vocabularies from esgvoc** (Python API), including the global attributes whose
-  values are CV texts (`experiment`, `institution`, `source`, ...). No hand-written CV fetching.
-- **Our own rule format, not pycmor's.** A rule file maps directly onto the four contract parts
-  plus the step list, so there's nothing to translate in between. pycmor's YAML grew around its
-  design (inherited profiles, pipelines as dotted names, options mixed into the rule). Copying it
-  would copy those decisions. If running pycmor rules is ever useful for comparison, that's a
-  converter at the edge that reads a pycmor rule and writes ours, not a second input format.
-
-- **Rule files are TOML**: simple, no implicit type surprises, read by `tomllib` from the standard
-  library. Each file is checked against a schema on load, and errors name the rule and the field.
-- **The name stays `toypycmor`.**
+| What | Version |
+|------|---------|
+| cmip7-cmor-tables (vendored) | `DR-1.2.2.6-v1.0.1` |
+| esgvoc | 7.4.0, database `cmip7.2.5.11` |
+| CMIP7 data request (later) | `CMIP7-data-request-api` 1.6.1, content v1.2.2.6 |
+| Tooling | uv, ruff, ty 1.4 (no mypy), pytest |
