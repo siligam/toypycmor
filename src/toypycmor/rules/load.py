@@ -40,6 +40,14 @@ A run file::
     mip_era = "CMIP7"           # optional
     nominal_resolution = "100 km"  # optional here, required to write
     license_id = "CC-BY-4.0"    # optional here, required to write
+
+    [input]                     # optional here, required to run
+    directory = "outdata/oifs"  # relative to the run file
+    years = [2000, 2009]        # optional: first and last year
+
+    [output]                    # optional here, required to run
+    root = "cmorized"           # relative to the run file
+    time_units = "days since 1850-01-01"  # optional
 """
 
 import difflib
@@ -292,8 +300,42 @@ def load_run(path: str | Path) -> RunConfig:
                 nominal_resolution=resolution,
                 license_id=license_id,
             )
+    input_dir, years = _input_table(top.table("input", required=False), path.parent)
+    output_root, time_units = None, None
+    output = top.table("output", required=False)
+    if output is not None:
+        root = output.get("root", str, required=True)
+        time_units = output.get("time_units", str, required=False)
+        output.finish()
+        output_root = path.parent / root if root else None
     top.finish()
     if problems:
         raise RuleError(f"run file {path}", problems)
     assert identity is not None
-    return RunConfig(identity, source=path)
+    return RunConfig(
+        identity,
+        input_dir=input_dir,
+        years=years,
+        output_root=output_root,
+        time_units=time_units or RunConfig.time_units,
+        source=path,
+    )
+
+
+def _input_table(table: _Table | None, base: Path) -> tuple[Path | None, tuple[int, int] | None]:
+    if table is None:
+        return None, None
+    directory = table.get("directory", str, required=True)
+    value = table.get("years", list, required=False)
+    table.finish()
+    years = None
+    if value is not None:
+        if len(value) != 2 or not all(
+            isinstance(v, int) and not isinstance(v, bool) for v in value
+        ):
+            table._problem("years", f"expected [first, last] as two integers, got {value!r}")
+        elif value[0] > value[1]:
+            table._problem("years", f"first year {value[0]} is after last year {value[1]}")
+        else:
+            years = (value[0], value[1])
+    return (base / directory if directory else None), years

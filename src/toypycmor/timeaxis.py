@@ -9,7 +9,7 @@ import pandas as pd
 PERIOD_FREQUENCIES = ("day", "mon", "yr")
 
 
-def _start(t: Any, frequency: str) -> Any:
+def period_start(t: Any, frequency: str) -> Any:
     zero = {"hour": 0, "minute": 0, "second": 0, "microsecond": 0}
     if frequency == "day":
         return t.replace(**zero)
@@ -20,7 +20,7 @@ def _start(t: Any, frequency: str) -> Any:
     raise ValueError(f"no calendar period for frequency {frequency!r}; known: {PERIOD_FREQUENCIES}")
 
 
-def _next(start: Any, frequency: str) -> Any:
+def next_period(start: Any, frequency: str) -> Any:
     if frequency == "day":
         # cftime and pandas both add a timedelta in their own calendar.
         return start + timedelta(days=1)
@@ -39,11 +39,11 @@ def period_bounds(values: np.ndarray, frequency: str) -> np.ndarray:
     """
     if values.dtype.kind == "M":
         stamps = pd.DatetimeIndex(values)
-        starts = [_start(t, frequency) for t in stamps]
-        ends = [_next(s, frequency) for s in starts]
+        starts = [period_start(t, frequency) for t in stamps]
+        ends = [next_period(s, frequency) for s in starts]
         return np.array([starts, ends], dtype="datetime64[ns]").T
-    starts = [_start(t, frequency) for t in values]
-    ends = [_next(s, frequency) for s in starts]
+    starts = [period_start(t, frequency) for t in values]
+    ends = [next_period(s, frequency) for s in starts]
     return np.array([starts, ends], dtype=object).T
 
 

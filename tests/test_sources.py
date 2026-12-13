@@ -1,0 +1,119 @@
+"""The input edge: files by pattern, lazy, merged exactly, gaps refused by name."""
+
+import numpy as np
+import pytest
+import xarray as xr
+
+from toypycmor.sources import InputError, gaps_and_duplicates, open_inputs
+
+TAS_STEM = "atm_remapped_1m_2t_1m"
+RSUT_STEMS = ("atm_remapped_1m_tisr_1m", "atm_remapped_1m_tsr_1m")
+
+
+def tas_contract_from_rule():
+    from conftest import EXAMPLES, IDENTITY
+
+    from toypycmor.rules import load_rule
+
+    return load_rule(EXAMPLES / "rules" / "tas.toml").contract(IDENTITY)
+
+
+def rsut_contract_from_rule():
+    from conftest import EXAMPLES, IDENTITY
+
+    from toypycmor.rules import load_rule
+
+    return load_rule(EXAMPLES / "rules" / "rsut.toml").contract(IDENTITY)
+
+
+def test_opens_lazily_and_keeps_only_the_variable(xios_files):
+    xios_files(TAS_STEM, {"2t": "K"})
+    xios_files("atm_remapped_1m_msl_1m", {"msl": "Pa"})  # another variable, not matched
+    ds = open_inputs(tas_contract_from_rule(), xios_files.directory)
+    assert list(ds.data_vars) == ["2t"]
+    assert ds["2t"].chunks is not None and ds["2t"].chunks[0] == (12, 12)  # one chunk per file
+    assert ds.sizes["time_counter"] == 24
+    assert ds["time_counter"].encoding["calendar"] == "gregorian"
+    assert [p.rsplit("/", 1)[1] for p in ds.encoding["source_files"]["2t"]] == [
+        f"{TAS_STEM}_2000-2000.nc",
+        f"{TAS_STEM}_2001-2001.nc",
+    ]
+
+
+def test_years_select_and_must_exist(xios_files):
+    xios_files(TAS_STEM, {"2t": "K"}, years=range(2000, 2003))
+    ds = open_inputs(tas_contract_from_rule(), xios_files.directory, years=(2001, 2001))
+    assert ds.sizes["time_counter"] == 12
+    with pytest.raises(InputError, match=r"missing 2003-01\.\.2004-12"):
+        open_inputs(tas_contract_from_rule(), xios_files.directory, years=(2001, 2004))
+
+
+def test_missing_months_are_named_as_ranges(xios_files):
+    xios_files(TAS_STEM, {"2t": "K"}, drop=("2000-03", "2000-04", "2000-05", "2001-11"))
+    with pytest.raises(InputError, match=r"input '2t': missing 2000-03\.\.2000-05, 2001-11$"):
+        open_inputs(tas_contract_from_rule(), xios_files.directory)
+
+
+def test_a_missing_year_file(xios_files):
+    xios_files(TAS_STEM, {"2t": "K"}, years=range(2000, 2003))
+    (xios_files.directory / f"{TAS_STEM}_2001-2001.nc").unlink()
+    with pytest.raises(InputError, match=r"missing 2001-01\.\.2001-12"):
+        open_inputs(tas_contract_from_rule(), xios_files.directory)
+
+
+def test_no_files_or_wrong_variable(xios_files):
+    with pytest.raises(InputError, match=r"input '2t': no file in .* matches"):
+        open_inputs(tas_contract_from_rule(), xios_files.directory)
+    xios_files(TAS_STEM, {"t2m": "K"})
+    with pytest.raises(InputError, match=r"no variable '2t' in .*\(has: t2m"):
+        open_inputs(tas_contract_from_rule(), xios_files.directory)
+
+
+def test_named_inputs_merge_exactly(xios_files):
+    xios_files(RSUT_STEMS[0], {"tisr": "J m-2"})
+    xios_files(RSUT_STEMS[1], {"tsr": "J m-2"})
+    ds = open_inputs(rsut_contract_from_rule(), xios_files.directory)
+    assert sorted(map(str, ds.data_vars)) == ["tisr", "tsr"]
+    assert ds["tisr"].attrs["units"] == ds["tsr"].attrs["units"] == "J m-2"
+    assert ds.attrs == {}
+
+
+def test_inputs_that_dont_line_up_are_refused(xios_files):
+    xios_files(RSUT_STEMS[0], {"tisr": "J m-2"}, years=range(2000, 2003))
+    xios_files(RSUT_STEMS[1], {"tsr": "J m-2"}, years=range(2000, 2002))
+    with pytest.raises(InputError, match="inputs tisr, tsr don't share their coordinates"):
+        open_inputs(rsut_contract_from_rule(), xios_files.directory)
+    # With years, both are cut to the same span and fit.
+    ds = open_inputs(rsut_contract_from_rule(), xios_files.directory, years=(2000, 2001))
+    assert ds.sizes["time_counter"] == 24
+
+
+class TestGaps:
+    def months(self, *dates):
+        return np.array(dates, dtype="datetime64[ns]")
+
+    def test_monthly(self):
+        t = self.months("2000-01-16", "2000-02-15", "2000-05-16", "2000-06-16", "2000-08-16")
+        assert gaps_and_duplicates(t, "mon") == (["2000-03..2000-04", "2000-07"], [])
+
+    def test_over_whole_years(self):
+        t = self.months("2000-02-15", "2000-03-16")
+        missing, _ = gaps_and_duplicates(t, "mon", (2000, 2000))
+        assert missing == ["2000-01", "2000-04..2000-12"]
+
+    def test_duplicates(self):
+        t = self.months("2000-01-16", "2000-01-20", "2000-02-15")
+        assert gaps_and_duplicates(t, "mon") == ([], ["2000-01"])
+
+    def test_daily_in_a_360_day_calendar(self):
+        cftime = pytest.importorskip("cftime")
+        days = [cftime.Datetime360Day(2000, 2, d, 12) for d in range(1, 31) if d != 30]
+        days.append(cftime.Datetime360Day(2000, 3, 1, 12))
+        missing, _ = gaps_and_duplicates(np.array(days), "day")
+        assert missing == ["2000-02-30"]  # day 30 exists in this calendar
+
+    def test_whole_years_of_days(self):
+        t = xr.date_range("2001-01-01T12", periods=365, freq="D").values
+        assert gaps_and_duplicates(t, "day", (2001, 2001)) == ([], [])
+        missing, _ = gaps_and_duplicates(t[:-1], "day", (2001, 2001))
+        assert missing == ["2001-12-31"]

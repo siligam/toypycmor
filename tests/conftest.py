@@ -214,3 +214,83 @@ def make_xios():
 def awiesm3_steps(monkeypatch):
     """Make the AWI model steps importable as ``awiesm3.steps``."""
     monkeypatch.syspath_prepend(str(EXAMPLES))
+
+
+def write_xios(
+    directory: Path,
+    stem: str,
+    variables: dict[str, str],
+    years: range,
+    *,
+    daily: bool = False,
+    levels: np.ndarray | None = None,
+    drop: tuple[str, ...] = (),
+    seed: int = 1,
+) -> list[Path]:
+    """Yearly files as XIOS writes them: ``{stem}_{year}-{year}.nc``.
+
+    ``time_counter`` in seconds since the first year with a ``gregorian`` calendar,
+    ``time_centered`` (listed in each variable's ``coordinates``), ``time_counter_bounds`` and
+    some XIOS global attributes. ``drop`` removes time steps by date prefix (``"2001-03"``).
+    """
+    if daily:
+        n = int(
+            (np.datetime64(f"{years[-1] + 1}-01-01") - np.datetime64(f"{years[0]}-01-01")).astype(
+                int
+            )
+        )
+    else:
+        n = 12 * len(years)
+    full = xios(variables, n, daily=daily, levels=levels, seed=seed)
+    full = full.assign_coords(
+        time_counter=full["time_counter"]
+        + (np.datetime64(f"{years[0]}-01-01") - np.datetime64("2000-01-01"))
+    )
+    full = full.assign_coords(time_centered=("time_counter", full["time_counter"].values))
+    keep = [not any(str(t).startswith(d) for d in drop) for t in full["time_counter"].values]
+    full = full.isel(time_counter=np.flatnonzero(keep))
+    half = np.timedelta64(12, "h") if daily else None
+    paths = []
+    for year in years:
+        ds = full.sel(time_counter=str(year))
+        if ds.sizes["time_counter"] == 0:
+            continue
+        t = ds["time_counter"].values
+        if daily:
+            bounds = np.stack([t - half, t + half], axis=1)
+        else:
+            starts = t.astype("datetime64[M]").astype("datetime64[ns]")
+            ends = (t.astype("datetime64[M]") + np.timedelta64(1, "M")).astype("datetime64[ns]")
+            bounds = np.stack([starts, ends], axis=1)
+        ds["time_counter_bounds"] = (("time_counter", "axis_nbounds"), bounds)
+        ds["time_counter"].attrs["bounds"] = "time_counter_bounds"
+        ds.attrs = {"name": stem, "description": "Created by xios", "title": "Created by xios"}
+        for name in ("time_counter", "time_centered", "time_counter_bounds"):
+            ds[name].encoding.update(
+                units=f"seconds since {years[0]}-01-01 00:00:00",
+                calendar="gregorian",
+                dtype="float64",
+            )
+        for name in variables:
+            ds[name].encoding.pop("coordinates", None)
+        path = directory / f"{stem}_{year}-{year}.nc"
+        ds.to_netcdf(path)
+        paths.append(path)
+    return paths
+
+
+class XiosFiles:
+    """Writes XIOS-style files into one input directory."""
+
+    def __init__(self, directory: Path) -> None:
+        self.directory = directory
+
+    def __call__(self, stem, variables, years=range(2000, 2002), **kw) -> list[Path]:
+        return write_xios(self.directory, stem, variables, years, **kw)
+
+
+@pytest.fixture
+def xios_files(tmp_path) -> XiosFiles:
+    directory = tmp_path / "outdata"
+    directory.mkdir()
+    return XiosFiles(directory)

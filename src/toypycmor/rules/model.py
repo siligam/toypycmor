@@ -70,7 +70,11 @@ class Rule:
 
 @dataclass(frozen=True)
 class RunConfig:
-    """What all rules of a run share. For now only the identity; paths and years come later."""
+    """What all rules of a run share: the identity, where inputs are and outputs go."""
 
     identity: OutputIdentity
+    input_dir: Path | None = None
+    years: tuple[int, int] | None = None
+    output_root: Path | None = None
+    time_units: str = "days since 1850-01-01"
     source: Path | None = None

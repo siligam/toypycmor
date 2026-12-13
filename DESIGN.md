@@ -242,8 +242,15 @@ into the CF `history` attribute when the file is written.
 
 ## Edges
 
-- **Input:** named inputs, file patterns, years → one lazy dataset, inputs merged with `join="exact"`. Gaps in
-  monthly data are named before any step runs.
+- **Input:** `open_inputs(contract, directory, years=...)`. Each named input's `pattern` (a regular expression on the
+  file name) selects its files; they are opened with Dask, one chunk per file, keeping only the input's variable.
+  Named inputs are merged with `join="exact"`: inputs that don't line up (one a year short) are refused, never cut to
+  the common part. Gaps and duplicates are named as ranges before any step runs (`missing 2000-03..2000-05,
+  2001-11`), stepping through the data's own calendar, for daily, monthly and yearly input. The model's global
+  attributes are dropped; variable attributes (units) are kept. (`xr.merge(combine_attrs="drop")` drops both.)
+- **Run file:** `[input] directory, years` and `[output] root, time_units`, paths relative to the run file.
+  `cmorize(rule, run)` does validation, the vocabulary check, input, run and write, in that order: everything that
+  can be checked without data is checked before the files are opened.
 - **Output:** `write(ds, contract, root)`. The contract is checked against the vocabularies and the data against every
   output check first; either failing stops before anything is written. The file name and directory come from esgvoc
   (no institution in CMIP7 file names). The file is written to a hidden temporary name, reopened from disk, checked
