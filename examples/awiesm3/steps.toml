@@ -1,0 +1,21 @@
+# Shared step lists ("fragments") for the AWI-ESM3 rules. A rule includes one with
+#   [[steps]]
+#   use = "finish"
+# and gets its steps at that point, unchanged. Anything that differs per rule (terms,
+# levels, a period) stays in the rule itself.
+
+# Everything after the output variable exists in its final units and time resolution:
+# bounds, coordinates and attributes, all from the CMIP7 table entry. set_scalar_coordinates
+# does nothing for variables without scalar coordinates (rsut, ta), so one list fits all.
+[[finish]]
+step = "set_time_bounds"
+[[finish]]
+step = "set_time_midpoint"
+[[finish]]
+step = "set_spatial_bounds"
+[[finish]]
+step = "set_scalar_coordinates"
+[[finish]]
+step = "set_coordinate_attributes"
+[[finish]]
+step = "set_variable_attributes"

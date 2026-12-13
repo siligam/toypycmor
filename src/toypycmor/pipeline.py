@@ -32,10 +32,12 @@ class BoundStep:
     step: Step
     params: Any
     position: int
+    fragment: str | None = None
 
     @property
     def label(self) -> str:
-        return f"{self.position} {self.step.name}"
+        suffix = f" ({self.fragment})" if self.fragment else ""
+        return f"{self.position} {self.step.name}{suffix}"
 
     def __call__(self, ds: Any, contract: Contract) -> Any:
         return self.step(ds, contract, self.params)
@@ -70,7 +72,7 @@ class PipelineError(ValueError):
 
 
 def _bind(call: StepCall, contract: Contract, findings: list[Finding]) -> BoundStep | None:
-    where = f"{call.position} {call.name}"
+    where = f"{call.position} {call.name}" + (f" ({call.fragment})" if call.fragment else "")
     try:
         found = resolve_step(call.name)
     except LookupError as err:
@@ -87,7 +89,7 @@ def _bind(call: StepCall, contract: Contract, findings: list[Finding]) -> BoundS
             problems += check_params(contract)
     for problem in problems:
         findings.append(Finding("parameters", found.name, problem, where))
-    return None if problems else BoundStep(found, params, call.position)
+    return None if problems else BoundStep(found, params, call.position, call.fragment)
 
 
 def validate(contract: Contract, calls: Sequence[StepCall]) -> Pipeline:

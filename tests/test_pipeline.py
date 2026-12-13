@@ -1,7 +1,7 @@
 """Static validation: wrong step lists are refused by name, before any data is read."""
 
 import pytest
-from conftest import EXAMPLES, IDENTITY, MODEL
+from conftest import EXAMPLES, FRAGMENTS, IDENTITY, MODEL
 
 from toypycmor.checks import CHECKS, Status, run_checks
 from toypycmor.pipeline import PipelineError, validate, validate_rule
@@ -42,7 +42,7 @@ def findings(contract, steps):
 
 @pytest.mark.usefixtures("awiesm3_steps")
 def test_the_examples_validate():
-    for rule in load_rules(EXAMPLES / "rules"):
+    for rule in load_rules(EXAMPLES / "rules", fragments=FRAGMENTS):
         pipeline = validate_rule(rule, rule.contract(IDENTITY, MODEL))
         assert [s.position for s in pipeline.steps] == [c.position for c in rule.steps]
 
@@ -153,12 +153,14 @@ def test_the_rule_is_named_in_the_error(tmp_path):
     text = (
         (EXAMPLES / "rules" / "ta.toml")
         .read_text()
-        .replace('"set_time_bounds"', '"set_time_bound"')
+        .replace('"select_pressure_levels"', '"select_pressure_level"')
     )
     path = tmp_path / "ta.toml"
     path.write_text(text)
-    rule = load_rule(path)
-    with pytest.raises(PipelineError, match=rf"rule 'ta' \({path}\):\n  \[4 set_time_bound\]"):
+    rule = load_rule(path, FRAGMENTS)
+    with pytest.raises(
+        PipelineError, match=rf"rule 'ta' \({path}\):\n  \[3 select_pressure_level\]"
+    ):
         validate_rule(rule, rule.contract(IDENTITY, MODEL))
 
 

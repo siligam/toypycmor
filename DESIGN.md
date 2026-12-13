@@ -72,7 +72,8 @@ step = "awiesm3.steps:xios_time"    # model step: module:function, no registry o
 step = "deaccumulate"               # J m-2 -> J m-2 s-1 over the run's accumulation period
 [[steps]]
 step = "convert_units"              # J m-2 s-1 -> W m-2, spelled as the table spells it
-# ... the rest of the list
+[[steps]]
+use = "finish"                      # shared fragment: bounds, coordinates, attributes
 ```
 
 The experiment identity (activity, source, experiment, variant) comes from a separate run file (`[identity]`),
@@ -80,9 +81,20 @@ shared by all rules of a run. Several outputs from the same input (tas monthly, 
 
 Step parameters are checked against each step's schema when the pipeline is validated, not when the file is read.
 
-Open: most rules share a step list (AWI has 530 rules on a handful of pipelines). Writing the list into every rule
-is explicit but repetitive. A shared, named step list that rules refer to, with per-rule parameters, is the obvious
-next step; it's left until the four cases run.
+**Fragments.** Most rules share most of their list (pycmor's AWI LR configuration: about 1150 rules on a few
+dozen named pipelines, the largest used by 130). A rule includes a named fragment with `[[steps]] use = "finish"`;
+the fragments file is named by the run file (`[rules] fragments = "steps.toml"`). The limits are deliberate:
+
+- A fragment has no per-rule parameters. What differs per rule (terms, levels, a period) stays in the rule, next
+  to the step that uses it. pycmor shares whole pipelines and lets steps read loose rule keys (`lr_terms`,
+  `lr_scale`); nothing shows or checks which step reads which key.
+- A rule can't change a fragment (no skip or replace). If it needs something else, it writes its steps out.
+- No fragments inside fragments.
+- Expanded when the rule is loaded. Validation, `diagnose` and the file's `history` see the full list; each
+  step's label names its fragment (`5 set_time_bounds (finish)`).
+
+One `finish` fragment fits all four example rules because steps whose checks don't apply are no-ops:
+`set_scalar_coordinates` adds nothing to `rsut` or `ta`, and its check is `na` there.
 
 ## Contract
 
@@ -292,7 +304,7 @@ src/toypycmor/
   accessor.py    ds.cmor
 tests/
   acceptance/    the four cases
-examples/awiesm3/  rules as TOML, the model step module
+examples/awiesm3/  run file, rules and fragments as TOML, the model step and units modules
 docs/            tutorial
 ```
 

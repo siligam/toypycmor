@@ -20,12 +20,4 @@ input = "t"
 [[steps]]
 step = "select_pressure_levels"
 [[steps]]
-step = "set_time_bounds"
-[[steps]]
-step = "set_time_midpoint"
-[[steps]]
-step = "set_spatial_bounds"
-[[steps]]
-step = "set_coordinate_attributes"
-[[steps]]
-step = "set_variable_attributes"
+use = "finish"  # steps.toml: bounds, coordinates, attributes

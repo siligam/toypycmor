@@ -7,7 +7,7 @@ import dask.array as da
 import numpy as np
 import pytest
 import xarray as xr
-from conftest import EXAMPLES, IDENTITY, MODEL, XIOS_PLEV_HPA
+from conftest import EXAMPLES, FRAGMENTS, IDENTITY, MODEL, XIOS_PLEV_HPA
 from test_check_cost import CountingSource
 
 from toypycmor.checks import CHECKS, Status, run_checks
@@ -21,7 +21,7 @@ from toypycmor.steps.builtin import BUILTIN
 
 
 def pipeline(name: str) -> Pipeline:
-    rule = load_rule(EXAMPLES / "rules" / f"{name}.toml")
+    rule = load_rule(EXAMPLES / "rules" / f"{name}.toml", FRAGMENTS)
     return validate_rule(rule, rule.contract(IDENTITY, MODEL))
 
 
@@ -119,7 +119,7 @@ def test_values(make_xios):
 
 def _rsut(*, without: str = "", tsr_unchecked: bool = False) -> Pipeline:
     """The rsut list, optionally without one step or without the rule's units for ``tsr``."""
-    rule = load_rule(EXAMPLES / "rules" / "rsut.toml")
+    rule = load_rule(EXAMPLES / "rules" / "rsut.toml", FRAGMENTS)
     contract = rule.contract(IDENTITY, MODEL)
     if tsr_unchecked:
         tisr, tsr = contract.inputs["tisr"], contract.inputs["tsr"]
@@ -154,7 +154,7 @@ def test_linear_combination_refuses_terms_that_measure_different_things(make_xio
 def test_deaccumulate_period_from_the_run_or_the_step(make_xios):
     raw = inputs("rsut", make_xios)
     hourly = run(pipeline("rsut"), raw)["rsut"].values
-    rule = load_rule(EXAMPLES / "rules" / "rsut.toml")
+    rule = load_rule(EXAMPLES / "rules" / "rsut.toml", FRAGMENTS)
     six_hourly = rule.contract(IDENTITY, ModelSetup(accumulation_period="6 h"))
     out = run(validate_rule(rule, six_hourly), raw)["rsut"].values
     np.testing.assert_allclose(out, hourly / 6, rtol=1e-6)

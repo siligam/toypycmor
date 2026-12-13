@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+from conftest import FRAGMENTS
 
 from toypycmor.checks import run_checks
 from toypycmor.rules import RuleError, load_rule, load_rules, load_run
@@ -12,7 +13,7 @@ RULES = EXAMPLES / "rules"
 
 
 def test_the_awi_examples_load():
-    rules = {r.name: r for r in load_rules(RULES)}
+    rules = {r.name: r for r in load_rules(RULES, fragments=FRAGMENTS)}
     assert sorted(rules) == ["rsut", "ta", "tas", "tas_from_daily"]
     assert str(rules["ta"].variable.compound_name) == "atmos.ta.tavg-p19-hxy-air.mon.glb"
     assert list(rules["rsut"].inputs) == ["tisr", "tsr"]
@@ -21,7 +22,7 @@ def test_the_awi_examples_load():
 
 
 def test_steps_keep_order_and_parameters():
-    rsut = load_rule(RULES / "rsut.toml")
+    rsut = load_rule(RULES / "rsut.toml", FRAGMENTS)
     names = [s.name for s in rsut.steps]
     assert names[:2] == ["linear_combination", "awiesm3.steps:xios_time"]
     assert rsut.steps[1].is_model_step and not rsut.steps[0].is_model_step
@@ -37,7 +38,7 @@ def test_run_file_and_contract(tas_contract, make_cmorized):
     run = load_run(EXAMPLES / "run.toml")
     assert run.identity.source_id == "AWI-ESM3-5-2-cc-LR"
     assert run.identity.mip_era == "CMIP7"
-    contract = load_rule(RULES / "tas.toml").contract(run.identity)
+    contract = load_rule(RULES / "tas.toml", FRAGMENTS).contract(run.identity)
     assert contract.output_name == "tas"
     assert run_checks(make_cmorized(contract), contract, scope="output").ok
 

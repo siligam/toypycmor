@@ -28,6 +28,8 @@ A rule file::
 
     [[steps]]
     step = "convert_units"      # plus the step's own parameters
+    [[steps]]
+    use = "finish"              # a named fragment from the run's fragments file, as it is
 
 A run file::
 
@@ -40,6 +42,9 @@ A run file::
     mip_era = "CMIP7"           # optional
     nominal_resolution = "100 km"  # optional here, required to write
     license_id = "CC-BY-4.0"    # optional here, required to write
+
+    [rules]                     # optional
+    fragments = "steps.toml"    # named step lists for use = "..." (see load_fragments)
 
     [model]                     # optional: how the model wrote its output
     accumulation_period = "1 hour"  # for deaccumulate; set by time step and output frequency
@@ -73,7 +78,7 @@ from toypycmor.contract import (
     TableError,
     VariableSpec,
 )
-from toypycmor.rules.model import Rule, RunConfig, StepCall
+from toypycmor.rules.model import Fragments, Rule, RunConfig, StepCall
 from toypycmor.units import UnitsError, duration_seconds
 
 _STEP_NAME = re.compile(r"[A-Za-z_]\w*|[A-Za-z_][\w.]*:[A-Za-z_]\w*")
@@ -197,31 +202,109 @@ def _processing(table: _Table | None) -> Processing:
     )
 
 
-def _steps(top: _Table) -> tuple[StepCall, ...]:
+def _step_call(
+    entry: Any, where: str, problems: list[str], position: int, fragment: str | None = None
+) -> StepCall | None:
+    if not isinstance(entry, dict):
+        problems.append(f"{where}: expected a table, got {type(entry).__name__}")
+        return None
+    name = entry.get("step")
+    if name is None:
+        problems.append(f"{where}: no 'step' key")
+        return None
+    if not isinstance(name, str) or not _STEP_NAME.fullmatch(name):
+        problems.append(
+            f"{where}.step: {name!r} is not a step name "
+            "(a built-in like 'convert_units', or 'module:function')"
+        )
+        return None
+    params = {k: v for k, v in entry.items() if k != "step"}
+    return StepCall(name, params, position, fragment)
+
+
+def _steps(top: _Table, fragments: Fragments | None) -> tuple[StepCall, ...]:
     value = top.get("steps", list, required=True)
     if value is None:
         return ()
     if not value:
         top._problem("steps", "empty; a rule needs at least one step")
-    calls = []
-    for position, entry in enumerate(value, start=1):
-        where = f"steps[{position}]"
-        if not isinstance(entry, dict):
-            top.problems.append(f"{where}: expected a table, got {type(entry).__name__}")
+    calls: list[StepCall] = []
+    for index, entry in enumerate(value, start=1):
+        where = f"steps[{index}]"
+        if isinstance(entry, dict) and "use" in entry:
+            calls += _use(entry, where, fragments, top.problems, len(calls))
             continue
-        name = entry.get("step")
-        if name is None:
-            top.problems.append(f"{where}: no 'step' key")
-            continue
-        if not isinstance(name, str) or not _STEP_NAME.fullmatch(name):
-            top.problems.append(
-                f"{where}.step: {name!r} is not a step name "
-                "(a built-in like 'convert_units', or 'module:function')"
-            )
-            continue
-        params = {k: v for k, v in entry.items() if k != "step"}
-        calls.append(StepCall(name, params, position))
+        call = _step_call(entry, where, top.problems, len(calls) + 1)
+        if call is not None:
+            calls.append(call)
     return tuple(calls)
+
+
+def _use(
+    entry: dict, where: str, fragments: Fragments | None, problems: list[str], before: int
+) -> list[StepCall]:
+    """The steps of fragment ``entry["use"]``, numbered on from ``before``."""
+    name = entry["use"]
+    others = sorted(k for k in entry if k != "use")
+    if others:
+        problems.append(
+            f"{where}: 'use' takes no other keys, got {', '.join(others)} "
+            "(a fragment is used as it is; write the steps out to change them)"
+        )
+        return []
+    if not isinstance(name, str):
+        problems.append(f"{where}.use: expected a fragment name, got {name!r}")
+        return []
+    if fragments is None:
+        problems.append(
+            f"{where}.use: fragment {name!r}, but no fragments file is given "
+            "(run file: [rules] fragments)"
+        )
+        return []
+    if name not in fragments.lists:
+        hint = difflib.get_close_matches(name, list(fragments.lists), n=1)
+        known = f"did you mean {hint[0]!r}?" if hint else f"known: {', '.join(fragments.lists)}"
+        problems.append(f"{where}.use: no fragment {name!r} in {fragments.source}; {known}")
+        return []
+    return [
+        StepCall(c.name, c.params, before + i, name)
+        for i, c in enumerate(fragments.lists[name], start=1)
+    ]
+
+
+def load_fragments(path: str | Path) -> Fragments:
+    """Load a fragments file: named step lists that rules include with ``use = "name"``.
+
+    Each top-level key is a fragment, written like a rule's steps::
+
+        [[finish]]
+        step = "set_time_bounds"
+        [[finish]]
+        step = "set_time_midpoint"
+
+    Fragments hold steps only: no ``use`` inside a fragment.
+    """
+    path = Path(path)
+    data = _read_toml(path, f"fragments file {path}")
+    problems: list[str] = []
+    lists: dict[str, tuple[StepCall, ...]] = {}
+    for name, value in data.items():
+        if not isinstance(value, list) or not value:
+            problems.append(f"{name}: expected a list of steps ([[{name}]] tables)")
+            continue
+        calls = []
+        for index, entry in enumerate(value, start=1):
+            where = f"{name}[{index}]"
+            if isinstance(entry, dict) and "use" in entry:
+                problems.append(f"{where}: a fragment can't use another fragment")
+                continue
+            call = _step_call(entry, where, problems, index)
+            if call is not None:
+                calls.append(call)
+        lists[name] = tuple(calls)
+    if problems:
+        raise RuleError(f"fragments file {path}", problems)
+    return Fragments(lists, source=path)
 
 
 def _variable(rule: _Table) -> VariableSpec | None:
@@ -235,8 +318,12 @@ def _variable(rule: _Table) -> VariableSpec | None:
         return None
 
 
-def load_rule(path: str | Path) -> Rule:
-    """Load one rule file. Raises ``RuleError`` listing every problem."""
+def load_rule(path: str | Path, fragments: Fragments | None = None) -> Rule:
+    """Load one rule file. Raises ``RuleError`` listing every problem.
+
+    ``fragments`` resolves ``use = "name"`` entries in the step list; the rule then holds the
+    full list, each step marked with the fragment it came from.
+    """
     path = Path(path)
     data = _read_toml(path, f"rule file {path}")
     problems: list[str] = []
@@ -249,7 +336,7 @@ def load_rule(path: str | Path) -> Rule:
     inputs = _inputs(top.table("inputs", required=True))
     grid = _grid(top.table("grid", required=True))
     processing = _processing(top.table("processing", required=False))
-    steps = _steps(top)
+    steps = _steps(top, fragments)
     top.finish()
     what = f"rule {name!r} ({path})" if name else f"rule file {path}"
     if problems:
@@ -258,7 +345,9 @@ def load_rule(path: str | Path) -> Rule:
     return Rule(name, variable, inputs, grid, processing, steps, source=path)
 
 
-def load_rules(directory: str | Path, pattern: str = "*.toml") -> list[Rule]:
+def load_rules(
+    directory: str | Path, pattern: str = "*.toml", fragments: Fragments | None = None
+) -> list[Rule]:
     """Load every rule file in ``directory`` (sorted by name). Rule names must be unique.
 
     Files that fail are all reported together.
@@ -267,7 +356,7 @@ def load_rules(directory: str | Path, pattern: str = "*.toml") -> list[Rule]:
     rules, problems = [], []
     for path in sorted(directory.glob(pattern)):
         try:
-            rules.append(load_rule(path))
+            rules.append(load_rule(path, fragments))
         except RuleError as err:
             problems.append(str(err))
     seen: dict[str, Path | None] = {}
@@ -317,6 +406,20 @@ def load_run(path: str | Path) -> RunConfig:
             except UnitsError as err:
                 model_table._problem("accumulation_period", str(err))
             model = ModelSetup(accumulation_period=period)
+    fragments = None
+    rules_table = top.table("rules", required=False)
+    if rules_table is not None:
+        fragments_file = rules_table.get("fragments", str, required=False)
+        rules_table.finish()
+        if fragments_file:
+            fragments_path = path.parent / fragments_file
+            if not fragments_path.is_file():
+                rules_table._problem("fragments", f"no file {fragments_path}")
+            else:
+                try:
+                    fragments = load_fragments(fragments_path)
+                except RuleError as err:
+                    problems.extend(str(err).splitlines())
     input_dir, years, units_table = _input_table(top.table("input", required=False), path.parent)
     output_root, time_units = None, None
     output = top.table("output", required=False)
@@ -332,6 +435,7 @@ def load_run(path: str | Path) -> RunConfig:
     return RunConfig(
         identity,
         model=model,
+        fragments=fragments,
         input_dir=input_dir,
         years=years,
         units_table=units_table,

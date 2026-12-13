@@ -9,13 +9,13 @@ import argparse
 import sys
 from pathlib import Path
 
-from toypycmor.rules import Rule, RuleError, load_rule, load_rules, load_run
+from toypycmor.rules import Fragments, Rule, RuleError, load_rule, load_rules, load_run
 
 
-def _rules(paths: list[str]) -> list[Rule]:
+def _rules(paths: list[str], fragments: Fragments | None) -> list[Rule]:
     out: list[Rule] = []
     for p in map(Path, paths):
-        out += load_rules(p) if p.is_dir() else [load_rule(p)]
+        out += load_rules(p, fragments=fragments) if p.is_dir() else [load_rule(p, fragments)]
     return out
 
 
@@ -50,7 +50,7 @@ def main(argv: list[str] | None = None) -> int:
     sys.path.insert(0, str(run_file.parent))
     try:
         config = load_run(run_file)
-        rules = _rules(args.rules)
+        rules = _rules(args.rules, config.fragments)
     except RuleError as err:
         print(err, file=sys.stderr)
         return 1

@@ -20,6 +20,7 @@ from toypycmor.contract import (
     OutputIdentity,
     build_contract,
 )
+from toypycmor.rules import load_fragments
 
 MODEL = ModelSetup(accumulation_period="1 hour")  # as examples/awiesm3/run.toml
 IDENTITY = OutputIdentity(
@@ -163,6 +164,7 @@ def make_xios_tas():
 
 
 EXAMPLES = Path(__file__).parents[1] / "examples" / "awiesm3"
+FRAGMENTS = load_fragments(EXAMPLES / "steps.toml")  # as named by examples/awiesm3/run.toml
 
 # XIOS pressure-level output has more levels than plev19, in hPa here to exercise conversion.
 XIOS_PLEV_HPA = np.array(

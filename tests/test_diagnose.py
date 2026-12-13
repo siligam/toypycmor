@@ -4,14 +4,14 @@ import dataclasses
 import sys
 
 import pytest
-from conftest import EXAMPLES, IDENTITY, MODEL
+from conftest import EXAMPLES, FRAGMENTS, IDENTITY, MODEL
 
 from toypycmor.cli import main
 from toypycmor.contract import ModelSetup
 from toypycmor.diagnose import Status, diagnose
 from toypycmor.rules import RunConfig, load_rule
 
-RSUT = load_rule(EXAMPLES / "rules" / "rsut.toml")
+RSUT = load_rule(EXAMPLES / "rules" / "rsut.toml", FRAGMENTS)
 TISR, TSR = "atm_remapped_1m_tisr_1m", "atm_remapped_1m_tsr_1m"
 
 
@@ -91,7 +91,10 @@ def test_a_run_problem_names_the_step(xios_files):
 def _run_file(tmp_path, xios_files):
     path = tmp_path / "run.toml"
     path.write_text(
-        (EXAMPLES / "run.toml").read_text().split("\n[input]")[0]
+        (EXAMPLES / "run.toml")
+        .read_text()
+        .split("\n[input]")[0]
+        .replace('"steps.toml"', f'"{EXAMPLES / "steps.toml"}"')
         + f'\n[input]\ndirectory = "{xios_files.directory}"\nunits = "awiesm3.units:XIOS"\n'
         + '\n[output]\nroot = "cmor"\n'
     )

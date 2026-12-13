@@ -22,6 +22,7 @@ on purpose.
 ```
 examples/awiesm3/
   run.toml            what all rules of the run share
+  steps.toml          shared step lists (fragments) the rules include
   rules/tas.toml      one output variable each
   rules/rsut.toml
   rules/ta.toml
@@ -42,6 +43,9 @@ experiment_id = "piControl"
 variant_label = "r1i1p1f1"
 nominal_resolution = "100 km"
 license_id = "CC-BY-4.0"
+
+[rules]
+fragments = "steps.toml"
 
 [model]
 accumulation_period = "1 hour"   # LR: TSTEP=3600, output every step
@@ -82,12 +86,20 @@ step = "awiesm3.steps:xios_time"
 step = "deaccumulate"
 [[steps]]
 step = "convert_units"
-# ... bounds, coordinate and variable attributes
+[[steps]]
+use = "finish"
 ```
 
 Everything else about the output (units, standard name, cell methods, dimensions, the 19
 pressure levels of `ta`) comes from the CMIP7 tables by the compound name. The rule doesn't
 repeat it.
+
+`use = "finish"` includes the fragment `finish` from `steps.toml` at that point: time and
+spatial bounds, scalar coordinates, coordinate and variable attributes, the same for all four
+rules. A fragment is used as it is. Anything that differs per rule (the terms above, the
+pressure levels of `ta`) stays in the rule, and a rule that needs a different ending writes its
+steps out. In the step record and the file's `history`, steps from a fragment carry its name
+(`5 set_time_bounds (finish)`).
 
 `awiesm3.steps:xios_time` is a model step: an ordinary function in an ordinary module, named
 `module:function`. The command puts the run file's directory on the Python path, so modules next
@@ -208,7 +220,7 @@ from toypycmor.diagnose import diagnose
 from toypycmor.cmorize import cmorize
 
 run = load_run("run.toml")
-rule = load_rule("rules/rsut.toml")
+rule = load_rule("rules/rsut.toml", run.fragments)
 print(diagnose(rule, run))
 written = cmorize(rule, run)
 ```

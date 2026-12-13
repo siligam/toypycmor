@@ -39,11 +39,19 @@ class StepCall:
     name: str
     params: Mapping[str, Any]
     position: int  # 1-based, for messages
+    fragment: str | None = None  # the shared fragment this step came from, if any
 
-    def __init__(self, name: str, params: Mapping[str, Any], position: int) -> None:
+    def __init__(
+        self,
+        name: str,
+        params: Mapping[str, Any],
+        position: int,
+        fragment: str | None = None,
+    ) -> None:
         object.__setattr__(self, "name", name)
         object.__setattr__(self, "params", _freeze(dict(params)))
         object.__setattr__(self, "position", position)
+        object.__setattr__(self, "fragment", fragment)
 
     @property
     def is_model_step(self) -> bool:
@@ -72,11 +80,20 @@ class Rule:
 
 
 @dataclass(frozen=True)
+class Fragments:
+    """Named step lists that rules include with ``use = "name"``. See ``load_fragments``."""
+
+    lists: Mapping[str, tuple[StepCall, ...]]
+    source: Path | None = None
+
+
+@dataclass(frozen=True)
 class RunConfig:
     """What all rules of a run share: the identity, where inputs are and outputs go."""
 
     identity: OutputIdentity
     model: ModelSetup = field(default_factory=ModelSetup)
+    fragments: Fragments | None = None
     input_dir: Path | None = None
     years: tuple[int, int] | None = None
     units_table: str | None = None
