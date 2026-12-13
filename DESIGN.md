@@ -87,9 +87,10 @@ Built by `build_contract(rule, run)` from five small frozen parts:
 | `Grid` | the rule | grid type (`regular` for now), coordinate names, grid label, auxiliary files |
 | `Processing` | rule or defaults | output dtype, tolerances |
 
-**Compound name.** The canonical form is `realm.root.branding.frequency.region`, lowercase, with dots:
-`atmos.tas.tavg-h2m-hxy-u.mon.glb`. Input in other case (`GLB`) is normalized. The branded name
-`tas_tavg-h2m-hxy-u` is derived. Frequency and region come from the name; everything else from the tables.
+**Compound name.** `realm.root.branding.frequency.region`, with dots: `atmos.tas.tavg-h2m-hxy-u.mon.glb`. Case
+is kept as written: realms are camel case (`seaIce`, `ocnBgchem`) and some regions upper case (`30S-90S`), so
+lowercasing would break real names. The branded name `tas_tavg-h2m-hxy-u` is derived and must exist in the realm's
+table. Frequency and region come from the name; everything else from the tables.
 
 **Tables.** The CMIP7 CMOR tables from WCRP-CMIP/cmip7-cmor-tables, tag `DR-1.2.2.6-v1.0.1`, are vendored
 (`CMIP7_<realm>.json`, `CMIP7_coordinate.json`). They are keyed by branded name and give the coordinate details the
@@ -104,7 +105,7 @@ the file name and directory templates, and a global-attribute validator. Nothing
 
 ```python
 @check("units_correct")
-def units_correct(ds, ctx) -> CheckResult: ...
+def units_correct(ds, contract) -> CheckResult: ...
 
 
 CheckResult(name, status, subject, message)  # status: pass | fail | na
@@ -112,14 +113,19 @@ CheckResult(name, status, subject, message)  # status: pass | fail | na
 
 - **One global registry.** The contract decides which checks apply; a check that doesn't apply returns `na` (vertical
   checks on `tas`). No per-contract closures.
-- **Variables by role.** A check looks up `output` or an input name through the contract, never by the output name.
-  Before the rename, `units_known` on input `2t` is still answerable.
+- **Variables by role.** The output role is the output name (`tas`) if present, otherwise, for a one-input rule,
+  that input's variable (`2t` before the rename). A multi-input rule has no output until a step makes one. The time
+  role is `time`, otherwise the one datetime dimension coordinate (`time_counter`). So `units_known` is answerable
+  before the rename, and `dimensions_correct` says "(`time_counter`, `lat`, `lon`), expected (`time`, `lat`,
+  `lon`)".
 - **Input checks** are expectations about the raw data ("`2t` is in K"). They only check. A hint may fill in a
   missing value, never overwrite one. (The first iteration had a units hint that wrote `K` onto a file in °C, and
   every later check then passed.)
-- **Output checks** are what CMIP7 requires: units, standard_name, cell_methods, coordinates and bounds, global
-  attributes. Several are ported from cc-plugin-wcrp.
-- **Units compare by meaning** (`K` = `kelvin`), never as strings. A missing variable is `fail` or `na`, never a pass.
+- **Output checks** are what CMIP7 requires: units, standard_name, cell_methods, coordinates and bounds, all read
+  from the tables (`must_have_bounds`, `stored_direction`, `valid_min`/`valid_max`, scalar values, requested
+  levels). Several are ported from cc-plugin-wcrp. Global attributes come with esgvoc (step 6).
+- **Units compare by meaning** (`K` = `kelvin`) for inputs. Output units must also be spelled as the table spells
+  them; the message says when they only differ in spelling. A missing variable is `fail` or `na`, never a pass.
 - **Cost rule:** a check reads metadata and small coordinate or bounds arrays, never the data variable. A test runs
   every check on Dask data and fails if one computes the data variable.
 - **Attestation.** Some properties can't be seen in the data: "is a time mean", "is de-accumulated". For those the
@@ -180,7 +186,8 @@ After the last step the whole contract is checked, and the step list goes into t
 - **Input:** named inputs, file patterns, years → one lazy dataset, inputs merged with `join="exact"`. Gaps in
   monthly data are named before any step runs.
 - **Output:** CMIP7 file name and directory from esgvoc. Each file is written atomically, reopened and checked
-  against the contract. Each file gets its own `tracking_id` and `creation_date`. The input calendar is kept.
+  against the contract. Each file gets its own `tracking_id` and `creation_date`. The input calendar is kept. Time and its bounds are written as float64 (`days since ...`): midpoints fall at
+  12:00, which integer days can't hold.
 
 Later, when the core is settled (they exist in the archive): all-or-nothing output per rule with a manifest, a run
 record that can re-run a rule, a runner for many rules, a memory estimate before compute, model plugins as installed

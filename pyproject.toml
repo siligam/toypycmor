@@ -7,13 +7,18 @@ requires-python = ">=3.14"
 license = "MIT"
 license-files = ["LICENSE", "src/toypycmor/data/cmip7_cmor_tables/LICENSE"]
 dependencies = [
+    "cf-xarray>=0.11.3",
     "dask[array]>=2026.11",
     "numpy>=2.5",
+    "pandas>=3.1.2",
+    "pint>=0.26.2",
     "xarray>=2026.12",
 ]
 
 [dependency-groups]
 dev = [
+    "cftime>=1.6.6.1",
+    "netcdf4>=1.7.5.1.post1",
     "pytest>=9.2",
     "ruff>=0.17",
     "ty>=1.4",
@@ -34,6 +39,8 @@ target-version = "py314"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+# Scientific text uses ×, ≈, ° and the like on purpose.
+ignore = ["RUF001", "RUF002", "RUF003"]
 
 [tool.ty.environment]
 python-version = "3.14"

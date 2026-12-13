@@ -1,0 +1,107 @@
+"""The smaller contract parts: who made the output, what goes in, the grid, processing choices."""
+
+from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import dataclass, field
+from types import MappingProxyType
+
+
+@dataclass(frozen=True)
+class OutputIdentity:
+    """Who and what made the output: shared by all rules of a run.
+
+    Values are checked against the CMIP7 controlled vocabularies when files are written
+    (esgvoc, later); here they are plain strings.
+    """
+
+    activity_id: str
+    institution_id: str
+    source_id: str
+    experiment_id: str
+    variant_label: str
+    mip_era: str = "CMIP7"
+    nominal_resolution: str | None = None
+
+
+@dataclass(frozen=True)
+class Input:
+    """One named input of a rule.
+
+    ``name`` is how steps and checks refer to it; ``variable`` is its name in the raw data
+    (defaults to ``name``). ``units`` is what the rule expects the raw data to be in: a check,
+    never a value to stamp over what the file says.
+    """
+
+    name: str
+    variable: str = ""
+    units: str | None = None
+    pattern: str | None = None
+
+    def __post_init__(self) -> None:
+        if not self.variable:
+            object.__setattr__(self, "variable", self.name)
+
+
+class InputSpec(Mapping[str, Input]):
+    """The named inputs of a rule, in the order given."""
+
+    def __init__(self, inputs: Iterable[Input]) -> None:
+        items: dict[str, Input] = {}
+        for item in inputs:
+            if item.name in items:
+                raise ValueError(f"input {item.name!r} given twice")
+            items[item.name] = item
+        if not items:
+            raise ValueError("a rule needs at least one input")
+        self._items = MappingProxyType(items)
+
+    def __getitem__(self, name: str) -> Input:
+        return self._items[name]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._items)
+
+    def __len__(self) -> int:
+        return len(self._items)
+
+    def __repr__(self) -> str:
+        return f"InputSpec({list(self._items.values())!r})"
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, InputSpec) and dict(self._items) == dict(other._items)
+
+    def __hash__(self) -> int:
+        return hash(tuple(self._items.values()))
+
+
+@dataclass(frozen=True)
+class Grid:
+    """The output grid. Only ``regular`` (1-D latitude and longitude) for now.
+
+    ``auxiliary`` names files a step may need (mesh, weights, areacella); they are opened at
+    the edge and handed to steps, never opened by a step.
+    """
+
+    label: str
+    type: str = "regular"
+    description: str = ""
+    auxiliary: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
+
+    def __post_init__(self) -> None:
+        if self.type != "regular":
+            raise ValueError(f"grid type {self.type!r} is not supported yet; only 'regular'")
+        object.__setattr__(self, "auxiliary", MappingProxyType(dict(self.auxiliary)))
+
+    def __hash__(self) -> int:
+        return hash((self.label, self.type, self.description, tuple(self.auxiliary.items())))
+
+
+@dataclass(frozen=True)
+class Processing:
+    """Processing choices with defaults.
+
+    ``frequency_tolerance``: relative tolerance when comparing the time spacing with the
+    frequency (15 %, so 28–31-day months all count as monthly).
+    """
+
+    frequency_tolerance: float = 0.15
+    output_dtype: str | None = None
