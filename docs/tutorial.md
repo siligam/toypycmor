@@ -3,6 +3,13 @@
 This walks through the AWI-ESM3 example in `examples/awiesm3/` with synthetic data: a run file,
 rules, a model step, and the two commands `diagnose` and `cmorize`.
 
+To go through the same example one cell at a time, with each step and its checks shown in turn,
+open the notebook `examples/awiesm3/tutorial.ipynb` (from the repository root):
+
+```sh
+uv run --with jupyterlab jupyter lab examples/awiesm3/tutorial.ipynb
+```
+
 ## Setup
 
 ```sh

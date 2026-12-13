@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" width="960" height="560" font-family="Helvetica, Arial, sans-serif" font-size="13">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5b6470"/>
+    </marker>
+    <style>
+      .box { fill: #ffffff; stroke: #5b6470; stroke-width: 1.2; rx: 8; }
+      .you { fill: #fff6e0; stroke: #c08a1e; }
+      .ref { fill: #eef3fb; stroke: #4a6fa5; }
+      .core { fill: #eaf6ee; stroke: #3c8a57; }
+      .out { fill: #f3ecfa; stroke: #7a52a8; }
+      .title { font-weight: bold; font-size: 14px; fill: #1f2328; }
+      .small { font-size: 11.5px; fill: #444c56; }
+      .label { font-size: 11px; fill: #5b6470; }
+      .line { stroke: #5b6470; stroke-width: 1.4; fill: none; marker-end: url(#arrow); }
+      .check { fill: #3c8a57; }
+      .head { font-size: 12px; font-weight: bold; fill: #5b6470; letter-spacing: 0.06em; }
+    </style>
+  </defs>
+  <rect width="960" height="560" fill="#ffffff"/>
+
+  <!-- column heads -->
+  <text class="head" x="30" y="28">WHAT YOU WRITE</text>
+  <text class="head" x="300" y="28">BEFORE ANY DATA IS READ</text>
+  <text class="head" x="640" y="28">WITH THE DATA</text>
+
+  <!-- what you write -->
+  <rect class="box you" x="30" y="45" width="220" height="62"/>
+  <text class="title" x="44" y="68">run.toml</text>
+  <text class="small" x="44" y="86">identity, accumulation period,</text>
+  <text class="small" x="44" y="100">input / output folders</text>
+
+  <rect class="box you" x="30" y="122" width="220" height="62"/>
+  <text class="title" x="44" y="145">rules/rsut.toml</text>
+  <text class="small" x="44" y="163">compound name, named inputs,</text>
+  <text class="small" x="44" y="177">grid, steps</text>
+
+  <rect class="box you" x="30" y="199" width="220" height="48"/>
+  <text class="title" x="44" y="221">steps.toml</text>
+  <text class="small" x="44" y="238">shared fragment "finish"</text>
+
+  <rect class="box you" x="30" y="262" width="220" height="48"/>
+  <text class="title" x="44" y="284">awiesm3/ (Python)</text>
+  <text class="small" x="44" y="301">model step xios_time, units table</text>
+
+  <!-- references -->
+  <rect class="box ref" x="300" y="45" width="140" height="84"/>
+  <text class="title" x="312" y="68">CMIP7 tables</text>
+  <text class="small" x="312" y="86">units, standard_name,</text>
+  <text class="small" x="312" y="100">cell_methods, levels;</text>
+  <text class="small" x="312" y="114">by compound name</text>
+
+  <rect class="box ref" x="450" y="45" width="140" height="84"/>
+  <text class="title" x="462" y="68">esgvoc</text>
+  <text class="small" x="462" y="86">CMIP7 terms,</text>
+  <text class="small" x="462" y="100">file names,</text>
+  <text class="small" x="462" y="114">global attributes</text>
+
+  <!-- contract + validation -->
+  <rect class="box core" x="300" y="190" width="290" height="60"/>
+  <text class="title" x="314" y="212">Contract</text>
+  <text class="small" x="314" y="230">what the output must look like</text>
+  <text class="small" x="314" y="244">(read-only, one per rule)</text>
+
+  <rect class="box core" x="300" y="270" width="290" height="60"/>
+  <text class="title" x="314" y="292">validate: the step list on paper</text>
+  <text class="small" x="314" y="310">requires / provides / invalidates;</text>
+  <text class="small" x="314" y="324">what's left is "assumed of the input"</text>
+
+  <!-- input -->
+  <rect class="box ref" x="640" y="45" width="290" height="62"/>
+  <text class="title" x="654" y="68">XIOS files (demo/outdata)</text>
+  <text class="small" x="654" y="86">atm_remapped_1m_tisr_1m_2000-2000.nc</text>
+  <text class="small" x="654" y="100">atm_remapped_1m_tsr_1m_2000-2000.nc ...</text>
+
+  <rect class="box core" x="640" y="122" width="290" height="62"/>
+  <text class="title" x="654" y="145">open_inputs</text>
+  <text class="small" x="654" y="163">lazy (Dask), units from table if missing,</text>
+  <text class="small" x="654" y="177">gaps named, inputs must line up exactly</text>
+
+  <!-- steps with checks -->
+  <rect class="box core" x="640" y="200" width="290" height="190"/>
+  <text class="title" x="654" y="222">run: steps, checked one by one</text>
+  <g font-size="11.5">
+    <text x="672" y="246" fill="#1f2328">1 linear_combination</text>
+    <text x="672" y="266" fill="#1f2328">2 xios_time</text>
+    <text x="672" y="286" fill="#1f2328">3 deaccumulate</text>
+    <text x="672" y="306" fill="#1f2328">4 convert_units</text>
+    <text x="672" y="326" fill="#1f2328">5–10 finish (bounds, coords, attrs)</text>
+  </g>
+  <g>
+    <circle class="check" cx="662" cy="242" r="4"/>
+    <circle class="check" cx="662" cy="262" r="4"/>
+    <circle class="check" cx="662" cy="282" r="4"/>
+    <circle class="check" cx="662" cy="302" r="4"/>
+    <circle class="check" cx="662" cy="322" r="4"/>
+  </g>
+  <text class="small" x="654" y="352">after every step: what it provides must pass,</text>
+  <text class="small" x="654" y="366">nothing true may turn false unless declared;</text>
+  <text class="small" x="654" y="380">units follow: J m-2 → J m-2 s-1 → W m-2</text>
+
+  <!-- write -->
+  <rect class="box out" x="640" y="410" width="290" height="62"/>
+  <text class="title" x="654" y="433">write</text>
+  <text class="small" x="654" y="451">temp file → reopen → all checks + esgvoc</text>
+  <text class="small" x="654" y="465">→ rename into place</text>
+
+  <rect class="box out" x="640" y="488" width="290" height="48"/>
+  <text class="title" x="654" y="510">CMIP7 file</text>
+  <text class="small" x="654" y="527" font-size="11">rsut_tavg-u-hxy-u_mon_glb_g271_…_200001-200112.nc</text>
+
+  <!-- diagnose note -->
+  <rect class="box" x="300" y="410" width="290" height="126" fill="#fafbfc" stroke-dasharray="4 3"/>
+  <text class="title" x="314" y="433">diagnose = everything but write</text>
+  <text class="small" x="314" y="453">reports every stage it can reach:</text>
+  <text class="small" x="314" y="471">rule · vocabulary · each input · run</text>
+  <text class="small" x="314" y="491">cmorize = stop at the first problem,</text>
+  <text class="small" x="314" y="509">then write the file</text>
+
+  <!-- arrows: inputs to contract -->
+  <path class="line" d="M250,76 C275,76 275,205 298,210"/>
+  <path class="line" d="M250,153 C275,153 275,215 298,218"/>
+  <path class="line" d="M370,129 L370,188"/>
+  <path class="line" d="M520,129 L520,188"/>
+  <path class="line" d="M445,250 L445,268"/>
+  <path class="line" d="M250,223 C275,223 275,295 298,295"/>
+  <path class="line" d="M250,286 C275,286 275,310 298,310"/>
+  <!-- validate to run -->
+  <path class="line" d="M590,300 C615,300 615,290 638,290"/>
+  <!-- data path -->
+  <path class="line" d="M785,107 L785,120"/>
+  <path class="line" d="M785,184 L785,198"/>
+  <path class="line" d="M785,390 L785,408"/>
+  <path class="line" d="M785,472 L785,486"/>
+  <!-- contract to write -->
+  <path class="line" d="M590,225 C620,225 612,140 638,150"/>
+  <text class="label" x="596" y="200">expects</text>
+</svg>
