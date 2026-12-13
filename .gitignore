@@ -9,3 +9,4 @@ site/
 
 # tutorial output
 examples/awiesm3/demo/
+.ipynb_checkpoints/
