@@ -19,6 +19,11 @@ from toypycmor.contract import Contract
 
 Scope = Literal["input", "output"]
 CheckFunction = Callable[[xr.Dataset, Contract], CheckResult]
+Applies = Callable[[Contract], bool]
+
+
+def _always(contract: Contract) -> bool:
+    return True
 
 
 @dataclass(frozen=True)
@@ -27,6 +32,9 @@ class Check:
     scope: Scope
     function: CheckFunction
     description: str
+    applies: Applies = _always
+    """False when the contract alone says the check can only be ``na`` (no vertical levels on
+    tas). Pipeline validation doesn't ask steps to provide such checks."""
 
     def __call__(self, ds: xr.Dataset, contract: Contract) -> CheckResult:
         result = self.function(ds, contract)
@@ -38,14 +46,16 @@ class Check:
 CHECKS: dict[str, Check] = {}
 
 
-def check(name: str, scope: Scope = "output") -> Callable[[CheckFunction], CheckFunction]:
+def check(
+    name: str, scope: Scope = "output", applies: Applies = _always
+) -> Callable[[CheckFunction], CheckFunction]:
     """Register a check under ``name``. Its docstring's first line is its description."""
 
     def register(function: CheckFunction) -> CheckFunction:
         if name in CHECKS:
             raise ValueError(f"check {name!r} is already registered")
         description = (function.__doc__ or "").strip().splitlines()[0:1]
-        CHECKS[name] = Check(name, scope, function, description[0] if description else "")
+        CHECKS[name] = Check(name, scope, function, description[0] if description else "", applies)
         return function
 
     return register

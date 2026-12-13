@@ -30,6 +30,7 @@ build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["tests"]  # tests import shared builders from conftest
 addopts = ["--strict-markers", "--import-mode=importlib"]
 filterwarnings = ["error"]
 

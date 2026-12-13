@@ -4,6 +4,8 @@
 the table entries; if it doesn't, either a check or the tables disagree with us.
 """
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -154,3 +156,59 @@ def xios_tas(n_time: int = 24) -> xr.Dataset:
 @pytest.fixture
 def make_xios_tas():
     return xios_tas
+
+
+EXAMPLES = Path(__file__).parents[1] / "examples" / "awiesm3"
+
+# XIOS pressure-level output has more levels than plev19, in hPa here to exercise conversion.
+XIOS_PLEV_HPA = np.array(
+    [1000, 975, 925, 850, 700, 600, 500, 400, 300, 250, 200, 150, 100, 70, 50, 30, 20, 10, 5, 1],
+    dtype="float64",
+)
+
+
+def xios(
+    variables: dict[str, str],
+    n_time: int = 24,
+    *,
+    daily: bool = False,
+    levels: np.ndarray | None = None,
+    seed: int = 1,
+) -> xr.Dataset:
+    """Raw OpenIFS output as XIOS writes it.
+
+    ``time_counter`` plus an identical ``time_centered``, which each variable names in its
+    ``coordinates`` encoding (as after reading a file). Monthly midpoints, or daily at noon.
+    ``levels`` (hPa) adds a ``plev`` dimension.
+    """
+    if daily:
+        days = pd.date_range("2000-01-01 12:00", periods=n_time, freq="D")
+        time = days.values.astype("datetime64[ns]")
+    else:
+        time, _ = monthly_time(n_time)
+    lat, _ = _centers_and_bounds(-90.0, 90.0, 8)
+    lon, _ = _centers_and_bounds(0.0, 360.0, 16)
+    dims: tuple[str, ...] = ("time_counter", "lat", "lon")
+    coords: dict = {"time_counter": time, "lat": lat, "lon": lon}
+    if levels is not None:
+        dims = ("time_counter", "plev", "lat", "lon")
+        coords["plev"] = ("plev", levels, {"units": "hPa"})
+    coords["time_centered"] = ("time_counter", time)
+    ds = xr.Dataset(coords=coords)
+    shape = tuple(ds.sizes[d] for d in dims)
+    rng = np.random.default_rng(seed)
+    for name, units in variables.items():
+        ds[name] = (dims, (rng.random(shape) * 100).astype("float32"), {"units": units})
+        ds[name].encoding["coordinates"] = "time_centered"
+    return ds
+
+
+@pytest.fixture
+def make_xios():
+    return xios
+
+
+@pytest.fixture
+def awiesm3_steps(monkeypatch):
+    """Make the AWI model steps importable as ``awiesm3.steps``."""
+    monkeypatch.syspath_prepend(str(EXAMPLES))

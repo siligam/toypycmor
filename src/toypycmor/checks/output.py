@@ -21,9 +21,33 @@ from toypycmor.checks.roles import (
 )
 from toypycmor.contract import Axis, Contract
 from toypycmor.infer_freq import infer_frequency
+from toypycmor.timeaxis import midpoints
 from toypycmor.units import UnitsError, same_units
 
 PASS, FAIL, NA = Status.PASS, Status.FAIL, Status.NA
+
+
+def _has_time_bounds(contract: Contract) -> bool:
+    axis = contract.variable.time_axis
+    return axis is not None and axis.must_have_bounds
+
+
+def _has_scalars(contract: Contract) -> bool:
+    return bool(contract.variable.scalar_axes)
+
+
+def _has_levels(contract: Contract) -> bool:
+    return any(a.requested and not a.is_time for a in contract.variable.dimension_axes)
+
+
+def _has_spatial_bounds(contract: Contract) -> bool:
+    return any(
+        a.axis in ("X", "Y") and a.must_have_bounds for a in contract.variable.dimension_axes
+    )
+
+
+def _has_spacing(contract: Contract) -> bool:
+    return contract.variable.approx_interval_days is not None
 
 
 def _result(name: str, problems: list[str], subject: str) -> CheckResult:
@@ -165,7 +189,7 @@ def coordinate_attrs_correct(ds: xr.Dataset, contract: Contract) -> CheckResult:
     return _result("coordinate_attrs_correct", problems, subject)
 
 
-@check("scalar_coordinates_correct")
+@check("scalar_coordinates_correct", applies=_has_scalars)
 def scalar_coordinates_correct(ds: xr.Dataset, contract: Contract) -> CheckResult:
     """Scalar coordinates (height 2 m) exist with the table's value and attributes."""
     axes = contract.variable.scalar_axes
@@ -243,7 +267,7 @@ def coordinates_monotonic(ds: xr.Dataset, contract: Contract) -> CheckResult:
     return _result("coordinates_monotonic", problems, ", ".join(checked))
 
 
-@check("vertical_levels_correct")
+@check("vertical_levels_correct", applies=_has_levels)
 def vertical_levels_correct(ds: xr.Dataset, contract: Contract) -> CheckResult:
     """A coordinate with requested levels (plev19) has exactly those values, in that order."""
     axes = [a for a in contract.variable.dimension_axes if a.requested and not a.is_time]
@@ -265,7 +289,7 @@ def vertical_levels_correct(ds: xr.Dataset, contract: Contract) -> CheckResult:
     return _result("vertical_levels_correct", problems, ", ".join(a.out_name for a in axes))
 
 
-@check("time_bounds_present")
+@check("time_bounds_present", applies=_has_time_bounds)
 def time_bounds_present(ds: xr.Dataset, contract: Contract) -> CheckResult:
     """The time coordinate has a CF bounds variable, when the table requires bounds."""
     axis = contract.variable.time_axis
@@ -281,16 +305,7 @@ def time_bounds_present(ds: xr.Dataset, contract: Contract) -> CheckResult:
     return CheckResult("time_bounds_present", PASS, coord)
 
 
-def _midpoints(bounds: np.ndarray) -> np.ndarray:
-    starts, ends = bounds[:, 0], bounds[:, 1]
-    if starts.dtype.kind == "M":
-        s = starts.astype("datetime64[ns]").astype("int64")
-        e = ends.astype("datetime64[ns]").astype("int64")
-        return (s + (e - s) // 2).astype("datetime64[ns]")
-    return np.array([s + (e - s) / 2 for s, e in zip(starts, ends, strict=True)])
-
-
-@check("time_midpoint_correct")
+@check("time_midpoint_correct", applies=_has_time_bounds)
 def time_midpoint_correct(ds: xr.Dataset, contract: Contract) -> CheckResult:
     """Each time value is the midpoint of its bounds."""
     axis = contract.variable.time_axis
@@ -303,7 +318,7 @@ def time_midpoint_correct(ds: xr.Dataset, contract: Contract) -> CheckResult:
     if bnds is None:
         return CheckResult("time_midpoint_correct", FAIL, coord, "no time bounds")
     times = ds[coord].values
-    expected = _midpoints(ds[bnds].values)
+    expected = midpoints(ds[bnds].values)
     if times.dtype.kind == "M":
         times = times.astype("datetime64[ns]")
     wrong = [i for i, (t, m) in enumerate(zip(times, expected, strict=True)) if t != m]
@@ -319,7 +334,7 @@ def time_midpoint_correct(ds: xr.Dataset, contract: Contract) -> CheckResult:
     return CheckResult("time_midpoint_correct", PASS, coord)
 
 
-@check("spatial_bounds_present")
+@check("spatial_bounds_present", applies=_has_spatial_bounds)
 def spatial_bounds_present(ds: xr.Dataset, contract: Contract) -> CheckResult:
     """Latitude and longitude have float64 bounds variables, when the table requires bounds."""
     axes = [
@@ -407,7 +422,7 @@ def coordinates_attr_consistent(ds: xr.Dataset, contract: Contract) -> CheckResu
     return CheckResult("coordinates_attr_consistent", PASS, name)
 
 
-@check("frequency_matches")
+@check("frequency_matches", applies=_has_spacing)
 def frequency_matches(ds: xr.Dataset, contract: Contract) -> CheckResult:
     """The time axis is regular, without gaps or duplicates, at the compound name's frequency."""
     spec = contract.variable

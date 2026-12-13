@@ -26,7 +26,11 @@ def inputs_present(ds: xr.Dataset, contract: Contract) -> CheckResult:
     return CheckResult("inputs_present", Status.PASS, subject)
 
 
-@check("input_units_match", scope="input")
+@check(
+    "input_units_match",
+    scope="input",
+    applies=lambda contract: any(i.units for i in contract.inputs.values()),
+)
 def input_units_match(ds: xr.Dataset, contract: Contract) -> CheckResult:
     """Inputs with expected units carry those units, or none at all (then the rule's are used).
 

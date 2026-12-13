@@ -26,8 +26,8 @@ step = "set_time_midpoint"
 [[steps]]
 step = "set_spatial_bounds"
 [[steps]]
-step = "set_coordinate_attributes"
-[[steps]]
 step = "set_scalar_coordinates"
+[[steps]]
+step = "set_coordinate_attributes"
 [[steps]]
 step = "set_variable_attributes"

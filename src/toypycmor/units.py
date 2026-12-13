@@ -27,6 +27,11 @@ def _unit(text: str) -> pint.Unit:
         raise UnitsError(f"can't parse units {text!r}: {err}") from err
 
 
+def parse_units(text: str) -> None:
+    """Raise ``UnitsError`` if ``text`` isn't a units string we understand."""
+    _unit(text)
+
+
 def same_units(a: str, b: str) -> bool:
     """True if ``a`` and ``b`` are the same unit, however spelled.
 
@@ -42,3 +47,21 @@ def same_units(a: str, b: str) -> bool:
     one = _registry.Quantity(1.0, ua).to(ub).magnitude
     zero = _registry.Quantity(0.0, ua).to(ub).magnitude
     return math.isclose(one, 1.0, rel_tol=1e-12) and math.isclose(zero, 0.0, abs_tol=1e-12)
+
+
+def conversion(source: str, target: str) -> tuple[float, float]:
+    """``(scale, offset)`` with ``target_value = scale * source_value + offset``.
+
+    ``degC`` -> ``K`` is ``(1, 273.15)``; ``hPa`` -> ``Pa`` is ``(100, 0)``. Raises ``UnitsError``
+    if either can't be parsed or they measure different things.
+    """
+    us, ut = _unit(source), _unit(target)
+    if not us.is_compatible_with(ut):
+        raise UnitsError(f"can't convert {source!r} to {target!r}: different dimensions")
+    zero = _registry.Quantity(0.0, us).to(ut).magnitude
+    scale = _registry.Quantity(1.0, us).to(ut).magnitude - zero
+    if math.isclose(scale, 1.0, rel_tol=1e-12):
+        scale = 1.0
+    if math.isclose(zero, 0.0, abs_tol=1e-12):
+        zero = 0.0
+    return float(scale), float(zero)

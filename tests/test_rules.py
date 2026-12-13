@@ -23,10 +23,10 @@ def test_the_awi_examples_load():
 def test_steps_keep_order_and_parameters():
     rsut = load_rule(RULES / "rsut.toml")
     names = [s.name for s in rsut.steps]
-    assert names[:2] == ["awiesm3.steps:xios_time", "linear_combination"]
-    assert rsut.steps[0].is_model_step and not rsut.steps[1].is_model_step
-    combo = rsut.steps[1]
-    assert combo.position == 2
+    assert names[:2] == ["linear_combination", "awiesm3.steps:xios_time"]
+    assert rsut.steps[1].is_model_step and not rsut.steps[0].is_model_step
+    combo = rsut.steps[0]
+    assert combo.position == 1
     assert combo.params["units"] == "W m-2"
     assert [t["input"] for t in combo.params["terms"]] == ["tisr", "tsr"]
     with pytest.raises(TypeError):

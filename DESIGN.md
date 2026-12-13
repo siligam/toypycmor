@@ -64,13 +64,13 @@ label = "gr"
 description = "OpenIFS TCO95 interpolated by XIOS to 400 x 192"
 
 [[steps]]
-step = "awiesm3.steps:xios_time"    # model step: module:function, no registry overlay
-[[steps]]
 step = "linear_combination"
 terms = [{ input = "tisr", factor = 2.777777777777778e-4 }, { input = "tsr", factor = -2.777777777777778e-4 }]
 units = "W m-2"
 [[steps]]
-step = "set_variable_attributes"
+step = "awiesm3.steps:xios_time"    # model step: module:function, no registry overlay
+[[steps]]
+step = "convert_units"
 # ... the rest of the list
 ```
 
@@ -146,32 +146,66 @@ One `Finding` type (check, subject, message, step) is used by validation, `diagn
 ## Steps
 
 ```python
-@step(requires={"units_known"}, provides={"units_correct"}, kind="data", params=ConvertUnits)
-def convert_units(ds, ctx, params): ...
+@dataclass(frozen=True)
+class LinearCombination:
+    terms: tuple[Term, ...]
+    units: str
+
+    def problems(self, contract) -> list[str]: ...  # optional: checks that need the contract
+
+
+@step(
+    requires={"inputs_present", "input_units_match"},
+    provides={"output_present", "units_known"},
+    kind="data",
+    params=LinearCombination,
+)
+def linear_combination(ds, contract, params): ...
 ```
 
-- A step is a plain function. It gets the dataset, a read-only context (contract, auxiliary resources) and its
-  typed parameters from the rule. It returns a dataset and passes nothing else on.
+- A step is a plain function. It gets the dataset, the read-only contract and, if it has any, its parameters as a
+  frozen dataclass built from the rule. It returns a dataset and passes nothing else on. Auxiliary resources join
+  the call when the first step needs them.
+- Steps never edit `.attrs` or `.encoding` in place: xarray shares those dicts between shallow copies, so an
+  in-place edit would change the step's input too. A test runs every case and compares the input before and after.
 - **`requires` / `provides` / `invalidates`**: names of checks. A time mean invalidates the time bounds; a regrid
   invalidates the spatial bounds. Steps break checks on purpose, so they say so.
 - **`kind`**: `metadata` steps must not change the data variable; `data` steps may, and must stay lazy.
 - Two steps may provide the same check. The user picks one in the list.
 - Steps never open files and never import Dask or Prefect. Auxiliary files (mesh, weights, areacella) are opened at
   the edge and handed in through the context.
-- Model steps live in ordinary modules and are named by module path in the rule.
+- Model steps live in ordinary modules and are named `module:function` in the rule (`awiesm3.steps:xios_time` in
+  `examples/awiesm3/`). They use the same `@step` decorator; there is no registry to add them to.
+- Built-ins: `rename_to_output`, `linear_combination`, `convert_units`, `time_mean`, `set_time_bounds`,
+  `set_time_midpoint`, `set_spatial_bounds`, `select_pressure_levels`, `set_scalar_coordinates`,
+  `set_coordinate_attributes`, `set_variable_attributes`.
+- A step refuses what it can't do honestly: `time_mean` refuses incomplete periods (24 of 29 February days) and
+  input that isn't finer than the target; `select_pressure_levels` names missing levels instead of interpolating.
 
 ## Validation, before any data is read
 
 When a rule is loaded:
 
 1. every step exists and its parameters match its schema;
-2. every step's `requires` is either an input expectation (assumed true here, checked first at run time) or provided
-   by an earlier step and not invalidated since;
-3. every check a step invalidates is provided again later;
-4. together the steps cover the contract.
+2. the list must end with every applicable output check holding. A check is not applicable when the contract alone
+   rules it out (vertical levels for tas); each check says so through `applies(contract)`. An applicable check no
+   step provides is *assumed of the input*: the raw data must already satisfy it (XIOS latitudes are in range). Input
+   checks are assumptions too. The run checks all assumptions before the first step;
+3. walking the list, each step's `requires` holds at that point: assumed, provided earlier and not invalidated since,
+   or not applicable;
+4. every check a step invalidates is provided again later.
 
-A mistake is reported by name: "`set_time_midpoint` needs `has_time_bounds`; `time_mean` invalidated it and no later
-step provides it again".
+Every problem is reported at once, by step and check:
+
+```
+[6 set_time_midpoint] time_bounds_present (set_time_midpoint): required, but step 5 time_mean invalidated it
+    and nothing provides it again before
+[4 set_time_bounds] frequency_matches (set_time_bounds): required, but only provided later, by step 6 time_mean;
+    move that step earlier
+```
+
+The validated pipeline lists what it assumes of the input, so a forgotten step shows up as an assumption
+(`variable_attrs_correct` assumed of raw XIOS output) before it shows up as a failed run.
 
 `diagnose()` goes further and opens the inputs: which input checks fail, and a dry run of the list (metadata steps
 really run, data steps only build the graph) to show where the real data differs from the declarations.

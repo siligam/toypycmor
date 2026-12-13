@@ -16,8 +16,7 @@ pattern = 'atm_remapped_1m_tsr_1m_\d{4}-\d{4}\.nc$'
 label = "gr"
 description = "OpenIFS TCO95 interpolated by XIOS to 400 longitude x 192 latitude points"
 
-[[steps]]
-step = "awiesm3.steps:xios_time"
+# Combine first: until then there is no output variable whose dimensions could be checked.
 [[steps]]
 step = "linear_combination"
 terms = [
@@ -25,6 +24,10 @@ terms = [
   { input = "tsr", factor = -2.777777777777778e-4 },
 ]
 units = "W m-2"
+[[steps]]
+step = "awiesm3.steps:xios_time"
+[[steps]]
+step = "convert_units"
 [[steps]]
 step = "set_time_bounds"
 [[steps]]

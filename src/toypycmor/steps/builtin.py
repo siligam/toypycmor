@@ -1,0 +1,383 @@
+"""Built-in steps. Each makes named checks true; the table entries say what "true" means.
+
+Steps replace coordinates and attributes through new objects (``assign_attrs``,
+``assign_coords``), never by editing ``.attrs`` in place: xarray shares attribute dicts between
+shallow copies, so an in-place edit would also change the step's input.
+"""
+
+from dataclasses import dataclass
+
+import numpy as np
+import xarray as xr
+
+from toypycmor.checks.roles import bounds_variable, output_variable, time_coordinate
+from toypycmor.contract import Axis, Contract
+from toypycmor.infer_freq import infer_frequency
+from toypycmor.steps.registry import Step, StepError, step
+from toypycmor.timeaxis import PERIOD_FREQUENCIES, durations_days, midpoints, period_bounds
+from toypycmor.units import UnitsError, conversion, parse_units
+
+
+def _output(ds: xr.Dataset, contract: Contract) -> str:
+    name = output_variable(ds, contract)
+    if name is None:
+        raise StepError(
+            f"no output variable: neither {contract.output_name!r} nor a single input is present"
+        )
+    return name
+
+
+def _time(ds: xr.Dataset, contract: Contract) -> str:
+    name = time_coordinate(ds, contract)
+    if name is None:
+        raise StepError("no time coordinate (or more than one datetime dimension)")
+    return name
+
+
+def _input_problems(field: str, input_name: str, contract: Contract) -> list[str]:
+    if input_name in contract.inputs:
+        return []
+    known = ", ".join(contract.inputs)
+    return [f"{field}: {input_name!r} is not an input of this rule (inputs: {known})"]
+
+
+def _axis_attributes(axis: Axis) -> dict[str, str]:
+    attrs = {"standard_name": axis.standard_name, "long_name": axis.long_name, "axis": axis.axis}
+    if axis.positive:
+        attrs["positive"] = axis.positive
+    if not axis.is_time:
+        attrs["units"] = axis.units
+    return attrs
+
+
+# --- names and values -------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class RenameToOutput:
+    input: str
+
+    def problems(self, contract: Contract) -> list[str]:
+        return _input_problems("input", self.input, contract)
+
+
+@step(
+    requires={"inputs_present"}, provides={"output_present"}, kind="metadata", params=RenameToOutput
+)
+def rename_to_output(ds: xr.Dataset, contract: Contract, params: RenameToOutput) -> xr.Dataset:
+    """Rename an input variable to the output name (2t -> tas)."""
+    source = contract.inputs[params.input].variable
+    if source == contract.output_name:
+        return ds
+    return ds.rename({source: contract.output_name})
+
+
+@dataclass(frozen=True)
+class Term:
+    input: str
+    factor: float
+
+
+@dataclass(frozen=True)
+class LinearCombination:
+    terms: tuple[Term, ...]
+    units: str
+
+    def problems(self, contract: Contract) -> list[str]:
+        found = [] if self.terms else ["terms: empty"]
+        seen = set()
+        for i, term in enumerate(self.terms, start=1):
+            where = f"terms[{i}].input"
+            found += _input_problems(where, term.input, contract)
+            if term.input in seen:
+                found.append(f"{where}: {term.input!r} appears twice")
+            seen.add(term.input)
+            spec = contract.inputs.get(term.input)
+            if spec is not None and spec.units is None:
+                found.append(
+                    f"{where}: input {term.input!r} has no expected units in the rule, "
+                    "so nothing checks what the factor assumes"
+                )
+        try:
+            parse_units(self.units)
+        except UnitsError as err:
+            found.append(f"units: {err}")
+        return found
+
+
+@step(
+    requires={"inputs_present", "input_units_match"},
+    provides={"output_present", "units_known"},
+    kind="data",
+    params=LinearCombination,
+)
+def linear_combination(ds: xr.Dataset, contract: Contract, params: LinearCombination) -> xr.Dataset:
+    """Output = sum of factor × input, in the given units; the inputs are dropped.
+
+    Inputs in one dataset share their coordinates; reading them in with ``join="exact"`` is the
+    input edge's job.
+    """
+    names = [contract.inputs[t.input].variable for t in params.terms]
+    total = sum(ds[n] * t.factor for n, t in zip(names, params.terms, strict=True))
+    assert isinstance(total, xr.DataArray)
+    result = total.rename(contract.output_name).assign_attrs(units=params.units)
+    return ds.drop_vars(names).assign({contract.output_name: result})
+
+
+@step(requires={"units_known"}, provides={"units_correct"}, kind="data")
+def convert_units(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
+    """Convert the output variable to the table's units, spelled as the table spells them."""
+    name = _output(ds, contract)
+    da = ds[name]
+    have, want = da.attrs["units"], contract.variable.units
+    try:
+        scale, offset = conversion(have, want)
+    except UnitsError as err:
+        raise StepError(f"{name}: {err}") from err
+    if (scale, offset) != (1.0, 0.0):
+        converted = da * scale + offset if offset else da * scale
+        da = converted.assign_attrs(da.attrs)
+        da.encoding = dict(ds[name].encoding)
+    return ds.assign({name: da.assign_attrs(units=want)})
+
+
+# --- time ---------------------------------------------------------------------------------
+
+_RESAMPLE = {"day": "D", "mon": "MS", "yr": "YS"}
+
+
+@step(
+    requires={"output_present"},
+    provides={"frequency_matches"},
+    invalidates={"time_bounds_present", "time_midpoint_correct"},
+    kind="data",
+)
+def time_mean(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
+    """Average to the compound name's frequency (daily -> monthly); drops the old time bounds.
+
+    Refuses incomplete periods (a January with 24 of 31 days) instead of averaging them.
+    """
+    frequency = contract.variable.frequency
+    if frequency not in _RESAMPLE:
+        raise StepError(f"time_mean can't average to {frequency!r}; it knows {sorted(_RESAMPLE)}")
+    name, time = _output(ds, contract), _time(ds, contract)
+    values = ds[time].values
+    found = infer_frequency(values, strict=True)
+    if found.status != "valid" or found.delta_days is None:
+        raise StepError(f"{time}: input time axis is {found.status}")
+    per: dict = {time: _RESAMPLE[frequency]}
+    counts = ds[time].resample(per).count()
+    target = contract.variable.approx_interval_days
+    assert target is not None
+    if found.delta_days >= target * (1 - contract.processing.frequency_tolerance):
+        raise StepError(
+            f"{time}: input spacing {found.delta_days:g} days is not finer than {frequency!r}"
+        )
+    expected = np.rint(
+        durations_days(period_bounds(counts[time].values, frequency)) / found.delta_days
+    )
+    short = np.flatnonzero(counts.values != expected)
+    if short.size:
+        i = short[0]
+        raise StepError(
+            f"{time}: {short.size} of {counts.size} periods incomplete (first: "
+            f"{counts[time].values[i]} has {int(counts.values[i])} of {int(expected[i])} steps)"
+        )
+    mean = ds[name].resample(per).mean(keep_attrs=True)
+    old = ds[time]
+    attrs = {k: v for k, v in old.attrs.items() if k != "bounds"}
+    out = ds.drop_dims(time).assign({name: mean})
+    new_time = out[time].assign_attrs(attrs)
+    new_time.encoding = {k: v for k, v in old.encoding.items() if k in ("units", "calendar")}
+    return out.assign_coords({time: new_time})
+
+
+@step(
+    requires={"frequency_matches"},
+    provides={"time_bounds_present", "bounds_shape_valid", "bounds_values_consistent"},
+    kind="metadata",
+)
+def set_time_bounds(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
+    """Time bounds: the calendar period of each value (month start to next month start)."""
+    frequency = contract.variable.frequency
+    if frequency not in PERIOD_FREQUENCIES:
+        raise StepError(f"no calendar period for {frequency!r}; known: {PERIOD_FREQUENCIES}")
+    time = _time(ds, contract)
+    old = bounds_variable(ds, time)
+    if old is not None:
+        ds = ds.drop_vars(old)
+    bnds = f"{time}_bnds"
+    bounds = period_bounds(ds[time].values, frequency)
+    ds = ds.assign({bnds: ((time, "bnds"), bounds)})
+    return ds.assign_coords({time: ds[time].assign_attrs(bounds=bnds)})
+
+
+@step(requires={"time_bounds_present"}, provides={"time_midpoint_correct"}, kind="metadata")
+def set_time_midpoint(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
+    """Move each time value to the midpoint of its bounds."""
+    time = _time(ds, contract)
+    bnds = bounds_variable(ds, time)
+    if bnds is None:
+        raise StepError(f"{time}: no bounds variable")
+    return ds.assign_coords({time: ds[time].copy(data=midpoints(ds[bnds].values))})
+
+
+# --- space --------------------------------------------------------------------------------
+
+
+def _edges(values: np.ndarray) -> np.ndarray:
+    """Cell bounds halfway between neighbours, extrapolated at the ends."""
+    mid = (values[:-1] + values[1:]) / 2
+    first = values[0] - (mid[0] - values[0])
+    last = values[-1] + (values[-1] - mid[-1])
+    edges = np.concatenate([[first], mid, [last]])
+    return np.stack([edges[:-1], edges[1:]], axis=1)
+
+
+@step(
+    requires={"coordinates_monotonic"},
+    provides={"spatial_bounds_present", "bounds_shape_valid", "bounds_values_consistent"},
+    kind="metadata",
+)
+def set_spatial_bounds(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
+    """Latitude and longitude bounds halfway between points, all float64; latitude kept in ±90."""
+    for axis in contract.variable.dimension_axes:
+        if axis.axis not in ("X", "Y") or not axis.must_have_bounds:
+            continue
+        name = axis.out_name
+        if name not in ds.coords:
+            raise StepError(f"no coordinate {name!r}")
+        values = ds[name].values.astype("float64")
+        if values.size < 2:
+            raise StepError(f"{name}: one point, can't infer cell bounds")
+        bounds = _edges(values)
+        if axis.axis == "Y":
+            bounds = np.clip(bounds, -90.0, 90.0)
+        bnds = f"{name}_bnds"
+        old = bounds_variable(ds, name)
+        if old is not None:
+            ds = ds.drop_vars(old)
+        coord = ds[name].astype("float64").assign_attrs(bounds=bnds)
+        ds = ds.assign_coords({name: coord}).assign({bnds: ((name, "bnds"), bounds)})
+    return ds
+
+
+@step(requires={"output_present"}, provides={"vertical_levels_correct"}, kind="data")
+def select_pressure_levels(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
+    """Keep exactly the table's requested levels (plev19), in its order and units (Pa).
+
+    Levels are matched within the table's tolerance; a missing level is an error, never
+    interpolated here.
+    """
+    for axis in contract.variable.dimension_axes:
+        if not axis.requested or axis.is_time:
+            continue
+        name = axis.out_name
+        if name not in ds.coords:
+            raise StepError(f"no coordinate {name!r} for {axis.key}")
+        units = ds[name].attrs.get("units", axis.units)
+        try:
+            scale, offset = conversion(units, axis.units)
+        except UnitsError as err:
+            raise StepError(f"{name}: {err}") from err
+        have = ds[name].values.astype("float64") * scale + offset
+        want = np.asarray(axis.requested, dtype="float64")
+        tolerance = axis.tolerance or 1e-6
+        index, missing = [], []
+        for level in want:
+            hits = np.flatnonzero(np.abs(have - level) <= tolerance)
+            if hits.size:
+                index.append(int(hits[0]))
+            else:
+                missing.append(f"{level:g}")
+        if missing:
+            raise StepError(
+                f"{name}: {len(missing)} of {want.size} {axis.key} levels missing "
+                f"({', '.join(missing)} {axis.units})"
+            )
+        ds = ds.isel({name: index})
+        coord = ds[name].copy(data=want).assign_attrs(units=axis.units)
+        ds = ds.assign_coords({name: coord})
+    return ds
+
+
+# --- attributes ---------------------------------------------------------------------------
+
+
+@step(provides={"scalar_coordinates_correct"}, kind="metadata")
+def set_scalar_coordinates(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
+    """Add the table's scalar coordinates (height = 2 m) with their attributes."""
+    for axis in contract.variable.scalar_axes:
+        attrs = {**_axis_attributes(axis), "units": axis.units}
+        ds = ds.assign_coords({axis.out_name: xr.DataArray(axis.value, attrs=attrs)})
+    return ds
+
+
+@step(
+    requires={"dimensions_correct", "scalar_coordinates_correct"},
+    provides={"coordinate_attrs_correct", "coordinates_attr_consistent"},
+    kind="metadata",
+)
+def set_coordinate_attributes(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
+    """CF attributes on the coordinates, and the output's 'coordinates' list of scalars.
+
+    A 'coordinates' value read from the input (XIOS writes 'time_centered') is replaced.
+    """
+    for axis in contract.variable.dimension_axes:
+        if axis.out_name in ds.coords:
+            coord = ds[axis.out_name]
+            ds = ds.assign_coords({axis.out_name: coord.assign_attrs(_axis_attributes(axis))})
+    name = _output(ds, contract)
+    da = ds[name]
+    attrs = {k: v for k, v in da.attrs.items() if k != "coordinates"}
+    scalars = [a.out_name for a in contract.variable.scalar_axes if a.out_name in ds.coords]
+    if scalars:
+        attrs["coordinates"] = " ".join(scalars)
+    new = da.copy(deep=False)
+    new.attrs = attrs
+    new.encoding = {k: v for k, v in da.encoding.items() if k != "coordinates"}
+    return ds.assign({name: new})
+
+
+@step(
+    requires={"output_present"},
+    provides={"variable_attrs_correct", "fill_value_set"},
+    kind="metadata",
+)
+def set_variable_attributes(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
+    """The table's standard_name, long_name, cell_methods and positive; _FillValue 1e20."""
+    spec = contract.variable
+    name = contract.output_name
+    if name not in ds.data_vars:
+        raise StepError(f"no {name!r}; rename or combine the inputs first")
+    da = ds[name]
+    attrs = {k: v for k, v in da.attrs.items() if k not in ("_FillValue", "missing_value")}
+    attrs.update(
+        standard_name=spec.standard_name,
+        long_name=spec.long_name,
+        cell_methods=spec.cell_methods,
+    )
+    if spec.positive:
+        attrs["positive"] = spec.positive
+    new = da.copy(deep=False)
+    new.attrs = attrs
+    new.encoding = {**da.encoding, "_FillValue": spec.missing_value}
+    return ds.assign({name: new})
+
+
+BUILTIN: dict[str, Step] = {
+    s.name: s
+    for s in (
+        rename_to_output,
+        linear_combination,
+        convert_units,
+        time_mean,
+        set_time_bounds,
+        set_time_midpoint,
+        set_spatial_bounds,
+        select_pressure_levels,
+        set_scalar_coordinates,
+        set_coordinate_attributes,
+        set_variable_attributes,
+    )
+}
