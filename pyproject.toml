@@ -49,3 +49,9 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 
 [tool.ty.environment]
 python-version = "3.14"
+# The tutorial notebook imports its own helpers from examples/awiesm3 (it puts that folder on sys.path).
+extra-paths = ["examples/awiesm3"]
+
+[tool.ty.analysis]
+# IPython comes with Jupyter, not with this project.
+allowed-unresolved-imports = ["IPython.**"]
