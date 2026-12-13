@@ -40,8 +40,10 @@ written file again. Reading and writing live at the edges.
 
 ## Rules
 
-One rule makes one output variable, from one or more named inputs. Rules are TOML files, checked against a schema
-on load; errors name the rule and the field.
+One rule makes one output variable, from one or more named inputs. One rule per TOML file. A file is checked
+field by field when it's loaded: unknown keys are errors (with "did you mean"), and every problem of a file is
+reported at once, naming the file, the rule and the field (`inputs.tisr.unit: unknown key; did you mean 'units'?`).
+The examples are in `examples/awiesm3/`.
 
 ```toml
 [rule]
@@ -62,7 +64,7 @@ label = "gr"
 description = "OpenIFS TCO95 interpolated by XIOS to 400 x 192"
 
 [[steps]]
-step = "awiesm3.xios_time"          # model step: a module path, no registry overlay
+step = "awiesm3.steps:xios_time"    # model step: module:function, no registry overlay
 [[steps]]
 step = "linear_combination"
 terms = [{ input = "tisr", factor = 2.777777777777778e-4 }, { input = "tsr", factor = -2.777777777777778e-4 }]
@@ -72,8 +74,14 @@ step = "set_variable_attributes"
 # ... the rest of the list
 ```
 
-The experiment identity (activity, source, experiment, variant) comes from a separate run file, shared by all rules
-of a run. Several outputs from the same input (tas monthly, daily, max) are several rules.
+The experiment identity (activity, source, experiment, variant) comes from a separate run file (`[identity]`),
+shared by all rules of a run. Several outputs from the same input (tas monthly, daily, max) are several rules.
+
+Step parameters are checked against each step's schema when the pipeline is validated, not when the file is read.
+
+Open: most rules share a step list (AWI has 530 rules on a handful of pipelines). Writing the list into every rule
+is explicit but repetitive. A shared, named step list that rules refer to, with per-rule parameters, is the obvious
+next step; it's left until the four cases run.
 
 ## Contract
 

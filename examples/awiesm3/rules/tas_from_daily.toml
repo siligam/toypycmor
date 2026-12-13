@@ -1,0 +1,33 @@
+# Monthly tas from daily 2t: a real time mean, which replaces the time axis.
+# Not an AWI rule (their tas is monthly from XIOS); here to test a step that breaks checks on purpose.
+[rule]
+name = "tas_from_daily"
+compound_name = "atmos.tas.tavg-h2m-hxy-u.mon.glb"
+
+[inputs.2t]
+units = "K"
+pattern = 'atm_remapped_1d_2t_1d_\d{4}-\d{4}\.nc$'
+
+[grid]
+label = "gr"
+description = "OpenIFS TCO95 interpolated by XIOS to 400 longitude x 192 latitude points"
+
+[[steps]]
+step = "awiesm3.steps:xios_time"
+[[steps]]
+step = "rename_to_output"
+input = "2t"
+[[steps]]
+step = "time_mean"
+[[steps]]
+step = "set_time_bounds"
+[[steps]]
+step = "set_time_midpoint"
+[[steps]]
+step = "set_spatial_bounds"
+[[steps]]
+step = "set_coordinate_attributes"
+[[steps]]
+step = "set_scalar_coordinates"
+[[steps]]
+step = "set_variable_attributes"

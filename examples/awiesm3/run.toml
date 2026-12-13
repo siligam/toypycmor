@@ -1,0 +1,8 @@
+# What all rules of this run share.
+[identity]
+activity_id = "CMIP"
+institution_id = "AWI"
+source_id = "AWI-ESM3-5-2-cc-LR"
+experiment_id = "piControl"
+variant_label = "r1i1p1f1"
+nominal_resolution = "100 km"

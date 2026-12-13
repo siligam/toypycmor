@@ -1,0 +1,37 @@
+# TOA outgoing shortwave: incoming minus net, de-accumulated from J m-2 per hour to W m-2.
+# pycmor: same file, rule rsut (lr_terms with coefficients +-1/3600).
+[rule]
+name = "rsut"
+compound_name = "atmos.rsut.tavg-u-hxy-u.mon.glb"
+
+[inputs.tisr]
+units = "J m-2"
+pattern = 'atm_remapped_1m_tisr_1m_\d{4}-\d{4}\.nc$'
+
+[inputs.tsr]
+units = "J m-2"
+pattern = 'atm_remapped_1m_tsr_1m_\d{4}-\d{4}\.nc$'
+
+[grid]
+label = "gr"
+description = "OpenIFS TCO95 interpolated by XIOS to 400 longitude x 192 latitude points"
+
+[[steps]]
+step = "awiesm3.steps:xios_time"
+[[steps]]
+step = "linear_combination"
+terms = [
+  { input = "tisr", factor = 2.777777777777778e-4 },
+  { input = "tsr", factor = -2.777777777777778e-4 },
+]
+units = "W m-2"
+[[steps]]
+step = "set_time_bounds"
+[[steps]]
+step = "set_time_midpoint"
+[[steps]]
+step = "set_spatial_bounds"
+[[steps]]
+step = "set_coordinate_attributes"
+[[steps]]
+step = "set_variable_attributes"

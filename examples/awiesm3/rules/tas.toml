@@ -1,0 +1,33 @@
+# Near-surface air temperature from OpenIFS 2t, already monthly from XIOS.
+# pycmor: awi-esm3-lr-variables/core_atm/cmip7_awiesm3-lr_core_atm.yaml, rule tas.
+[rule]
+name = "tas"
+compound_name = "atmos.tas.tavg-h2m-hxy-u.mon.glb"
+
+[inputs.2t]
+units = "K"
+pattern = 'atm_remapped_1m_2t_1m_\d{4}-\d{4}\.nc$'
+
+[grid]
+label = "gr"
+description = "OpenIFS TCO95 interpolated by XIOS to 400 longitude x 192 latitude points"
+
+[[steps]]
+step = "awiesm3.steps:xios_time"
+[[steps]]
+step = "rename_to_output"
+input = "2t"
+[[steps]]
+step = "convert_units"
+[[steps]]
+step = "set_time_bounds"
+[[steps]]
+step = "set_time_midpoint"
+[[steps]]
+step = "set_spatial_bounds"
+[[steps]]
+step = "set_coordinate_attributes"
+[[steps]]
+step = "set_scalar_coordinates"
+[[steps]]
+step = "set_variable_attributes"
