@@ -12,6 +12,7 @@ from test_check_cost import CountingSource
 from toypycmor.checks import CHECKS, Status, run_checks
 from toypycmor.pipeline import Pipeline, validate_rule
 from toypycmor.rules import load_rule
+from toypycmor.run import run as run_pipeline
 from toypycmor.steps import StepError, resolve_step, step
 from toypycmor.steps.builtin import BUILTIN
 
@@ -22,14 +23,8 @@ def pipeline(name: str) -> Pipeline:
 
 
 def run(p: Pipeline, ds: xr.Dataset) -> xr.Dataset:
-    """Run the steps; after each, what it provides must not fail (a preview of step 5)."""
-    report = run_checks(ds, p.contract, names=sorted(p.assumed))
-    assert report.ok, f"input:\n{report}"
-    for s in p.steps:
-        ds = s(ds, p.contract)
-        report = run_checks(ds, p.contract, names=sorted(s.step.provides))
-        assert report.ok, f"after {s.label}:\n{report}"
-    return ds
+    """Run with every per-step check (``toypycmor.run``); return the dataset."""
+    return run_pipeline(p, ds).dataset
 
 
 def inputs(name: str, make_xios) -> xr.Dataset:

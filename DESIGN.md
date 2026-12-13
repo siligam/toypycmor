@@ -212,16 +212,23 @@ really run, data steps only build the graph) to show where the real data differs
 
 ## Running
 
-The input edge always gives Dask-backed data. Around every step:
+The input edge always gives Dask-backed data. `run(pipeline, ds)` (or `ds.cmor.run(pipeline)`):
 
-1. its `requires` is checked on the real data;
-2. it runs;
-3. its `provides` is checked on the result;
-4. a check that went from true to false and isn't in `invalidates` is reported, naming this step and the step that
-   had made it true;
-5. for a `metadata` step, the data variable must still be the same array (same Dask graph name).
+1. checks everything the pipeline assumes of the input, before the first step. Input checks are checked here only:
+   they describe the raw input, and after a rename "`2t` is missing" is expected;
+2. around every step:
+   1. its `requires` is checked on the real data;
+   2. it runs; a `StepError` stops the run with the step's own message;
+   3. its `provides` is checked on the result;
+   4. an output check that went from true to false and isn't in `invalidates` is reported, naming this step and the
+      step that had made it true ("true since step 1 set_spatial_bounds; this step broke it");
+   5. for a `metadata` step, the input and output variables must still be the same arrays (same Dask graph name, or
+      the same numpy buffer). Nothing is computed to find out;
+3. at the end every output check must pass or be `na`.
 
-After the last step the whole contract is checked, and the step list goes into the CF `history` attribute.
+The first step with a problem stops the run. The result carries a record: per step, which checks it made true and
+which it invalidated. Nothing reads the data during a run; a test counts reads on all four cases. The step list goes
+into the CF `history` attribute when the file is written.
 
 ## Edges
 
