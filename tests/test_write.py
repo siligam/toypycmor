@@ -61,6 +61,37 @@ def test_the_file_on_disk(make_xios, tmp_path):
         assert nc["time"].units == "days since 1850-01-01"
         assert nc["time"][0] == (nc["time_bnds"][0, 0] + nc["time_bnds"][0, 1]) / 2
         assert "coordinates" not in nc.ncattrs()
+        filters = nc["tas"].filters()
+        assert (filters["zlib"], filters["complevel"], filters["shuffle"]) == (True, 1, True)
+        assert not nc["lat"].filters()["zlib"]  # coordinates stay uncompressed, as with CMOR
+
+
+@pytest.mark.usefixtures("awiesm3_steps")
+def test_the_input_files_storage_is_not_carried_over(make_xios, tmp_path):
+    """Regression: real AWI-ESM3 XIOS files are blosc_zstd-compressed with one chunk per time
+    step (Levante, 1850 piControl). tas keeps the input variable, so its encoding reached the
+    writer, and netCDF refused it: "Unsupported value for compression kwarg"."""
+    p, result = produce("tas", make_xios)
+    tas = result.dataset["tas"].copy(deep=False)
+    tas.encoding = {
+        **tas.encoding,
+        "zlib": False,
+        "blosc": {"compressor": "blosc_zstd", "shuffle": 1},
+        "complevel": 3,
+        "chunksizes": (1, 8, 16),
+        "preferred_chunks": {"time_counter": 1, "lat": 8, "lon": 16},
+        "contiguous": False,
+        "source": "/work/somewhere/atm_remapped_1m_2t_1m_1850-1850.nc",
+        "original_shape": (12, 8, 16),
+    }
+    ds = result.dataset.assign(tas=tas)
+    written = write(ds, p.contract, tmp_path)
+    assert written.report.ok
+    with netCDF4.Dataset(written.path) as nc:
+        filters = nc["tas"].filters()
+        assert (filters["zlib"], filters["complevel"], filters["shuffle"]) == (True, 1, True)
+        assert not filters.get("blosc")
+    assert ds["tas"].encoding["complevel"] == 3  # the input dataset is left alone
 
 
 @pytest.mark.usefixtures("awiesm3_steps")

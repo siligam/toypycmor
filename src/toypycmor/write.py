@@ -9,6 +9,9 @@
 
 Each file gets its own ``tracking_id``. Time and its bounds are written as float64 in
 ``time_units`` with the data's own calendar; coordinates and bounds get no ``_FillValue``.
+The output variable is compressed as CMOR does: deflate level 1 with shuffle. How the input
+files were stored (compression filters such as XIOS's blosc_zstd, on-disk chunks, the source
+path) is dropped from every variable: it describes the input, and netCDF refuses some of it.
 """
 
 import os
@@ -47,11 +50,24 @@ def _calendar(ds: xr.Dataset, time: str) -> str:
     return str(ds[time].encoding.get("calendar", "proleptic_gregorian"))
 
 
+# How a variable was stored in its input file; never carried to the output.
+_STORAGE = frozenset(
+    {
+        "zlib", "szip", "zstd", "bzip2", "blosc", "compression", "complevel", "shuffle",
+        "fletcher32", "contiguous", "chunksizes", "preferred_chunks", "endian",
+        "least_significant_digit", "significant_digits", "quantize_mode", "source",
+        "original_shape",
+    }
+)  # fmt: skip
+OUTPUT_COMPRESSION = {"zlib": True, "complevel": 1, "shuffle": True}  # as CMOR writes
+
+
 def _encode(ds: xr.Dataset, contract: Contract, time_units: str) -> xr.Dataset:
     out = ds.copy(deep=False)  # new variable objects, so encodings can change; data shared
     name = contract.output_name
     dtype = contract.processing.output_dtype or "float32"
     for var in out.variables:
+        out[var].encoding = {k: v for k, v in out[var].encoding.items() if k not in _STORAGE}
         if var == name:
             continue
         # CF: no fill value on coordinates and bounds.
@@ -62,7 +78,7 @@ def _encode(ds: xr.Dataset, contract: Contract, time_units: str) -> xr.Dataset:
         if var in out.data_vars:
             # Bounds: xarray would list scalar coordinates (height) on them too.
             out[var].encoding["coordinates"] = None
-    out[name].encoding = {**out[name].encoding, "dtype": dtype}
+    out[name].encoding = {**out[name].encoding, "dtype": dtype, **OUTPUT_COMPRESSION}
     time = time_coordinate(out, contract)
     if time is not None:
         calendar = _calendar(out, time)

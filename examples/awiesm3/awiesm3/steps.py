@@ -11,10 +11,12 @@ _XIOS_EXTRA = ("time_centered", "time_centered_bounds", "time_counter_bounds")
 
 @step(requires={"inputs_present"}, provides={"dimensions_correct"}, kind="metadata")
 def xios_time(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
-    """XIOS time: rename time_counter to time; drop time_centered if it repeats time_counter.
+    """XIOS names to CMIP names: time_counter to time, pressure_levels to plev; drop
+    time_centered if it repeats time_counter.
 
-    XIOS writes both. For averaged output they should agree; if they don't, which one is
-    meant is a question for a person, so this refuses.
+    XIOS writes both time axes. For averaged output they should agree; if they don't, which one
+    is meant is a question for a person, so this refuses. ``pressure_levels`` is only renamed;
+    choosing and converting the levels is ``select_pressure_levels``'s job.
     """
     if "time_counter" not in ds.dims:
         raise StepError("no time_counter dimension; is this XIOS output?")
@@ -36,4 +38,9 @@ def xios_time(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
                 "coordinates": " ".join(n for n in names if n != "time_centered"),
             }
             ds = ds.assign({name: da})
-    return ds.rename({"time_counter": "time"})
+    names = {"time_counter": "time"}
+    if "pressure_levels" in ds.dims:
+        if "plev" in ds.variables:
+            raise StepError("both pressure_levels and plev; which one is meant?")
+        names["pressure_levels"] = "plev"
+    return ds.rename(names)

@@ -185,7 +185,7 @@ def xios(
 
     ``time_counter`` plus an identical ``time_centered``, which each variable names in its
     ``coordinates`` encoding (as after reading a file). Monthly midpoints, or daily at noon.
-    ``levels`` (hPa) adds a ``plev`` dimension.
+    ``levels`` (hPa) adds a ``pressure_levels`` dimension, named as XIOS names it.
     """
     if daily:
         days = pd.date_range("2000-01-01 12:00", periods=n_time, freq="D")
@@ -197,8 +197,8 @@ def xios(
     dims: tuple[str, ...] = ("time_counter", "lat", "lon")
     coords: dict = {"time_counter": time, "lat": lat, "lon": lon}
     if levels is not None:
-        dims = ("time_counter", "plev", "lat", "lon")
-        coords["plev"] = ("plev", levels, {"units": "hPa"})
+        dims = ("time_counter", "pressure_levels", "lat", "lon")
+        coords["pressure_levels"] = ("pressure_levels", levels, {"units": "hPa"})
     coords["time_centered"] = ("time_counter", time)
     ds = xr.Dataset(coords=coords)
     shape = tuple(ds.sizes[d] for d in dims)

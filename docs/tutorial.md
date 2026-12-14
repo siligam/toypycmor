@@ -279,7 +279,7 @@ from toypycmor.steps import StepError, step
 
 @step(requires={"inputs_present"}, provides={"dimensions_correct"}, kind="metadata")
 def xios_time(ds, contract):
-    """time_counter -> time; drop time_centered and the XIOS bounds."""
+    """time_counter -> time, pressure_levels -> plev; drop time_centered and the XIOS bounds."""
     ...
 ```
 

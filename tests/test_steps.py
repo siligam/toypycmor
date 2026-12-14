@@ -213,10 +213,22 @@ def test_time_mean_on_a_360_day_calendar(tas_contract):
 
 def test_select_pressure_levels_names_missing_levels(ta_contract, make_xios):
     ds = make_xios({"ta": "K"}, levels=XIOS_PLEV_HPA[XIOS_PLEV_HPA != 925]).rename(
-        time_counter="time"
+        time_counter="time", pressure_levels="plev"
     )
     with pytest.raises(StepError, match=r"1 of 19 plev19 levels missing \(92500 Pa\)"):
         resolve_step("select_pressure_levels")(ds, ta_contract)
+
+
+@pytest.mark.usefixtures("awiesm3_steps")
+def test_xios_time_names_the_xios_pressure_levels_plev(make_xios, ta_contract):
+    """Regression: real AWI-ESM3 XIOS files call the level dimension pressure_levels (Levante,
+    1850 piControl); the synthetic files used to call it plev, so the ta rule passed only here."""
+    raw = make_xios({"t": "K"}, levels=XIOS_PLEV_HPA)
+    out = resolve_step("awiesm3.steps:xios_time")(raw, ta_contract)
+    assert "pressure_levels" not in out.dims and out.sizes["plev"] == len(XIOS_PLEV_HPA)
+    assert out["plev"].attrs["units"] == "hPa"  # only renamed; select_pressure_levels converts
+    with pytest.raises(StepError, match="both pressure_levels and plev"):
+        resolve_step("awiesm3.steps:xios_time")(raw.assign_coords(plev=1.0), ta_contract)
 
 
 def test_spatial_bounds_stay_within_the_poles(tas_contract):

@@ -313,7 +313,9 @@ into the CF `history` attribute when the file is written.
 - Each file gets its own `tracking_id` and `creation_date`; `history` lists the steps that ran. The input calendar is
   kept. Time and its bounds are written as float64 in `days since 1850-01-01` (AWI production's choice; a
   parameter): midpoints fall at 12:00, which integer days can't hold. Coordinates and bounds get no `_FillValue`, and
-  bounds no `coordinates` attribute (xarray would list the scalar height on them).
+  bounds no `coordinates` attribute (xarray would list the scalar height on them). The output variable is compressed
+  as CMOR does (deflate level 1, shuffle). How the input was stored (XIOS writes blosc_zstd with one chunk per time
+  step, which netCDF refuses to write back) is dropped from every variable.
 
 Later, when the core is settled (they exist in the archive): all-or-nothing output per rule with a manifest, a run
 record that can re-run a rule, a runner for many rules, model plugins as installed packages.
