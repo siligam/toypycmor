@@ -11,7 +11,8 @@ reports each one, so a new rule can be fixed in one pass instead of one error at
    Steps the rule wrote itself that changed nothing are named (shared fragments are left out:
    their steps are meant to do nothing for some variables). If the run stops, each later step
    is tried once in front of the failing one; a move that makes the run pass is suggested. The
-   rule itself is never changed.
+   rule itself is never changed. After a good run, the memory estimate for the write
+   (``toypycmor.memory``), from the lazy graph; a warning if it's over ``[compute] memory_budget``.
 
 A failed rule or input stage skips the run (there is nothing to run); a vocabulary problem
 doesn't. Nothing is written, so the checks on the written file are not part of the report.
@@ -28,6 +29,7 @@ import xarray as xr
 from toypycmor import cv
 from toypycmor.checks import Finding, run_checks
 from toypycmor.contract import Contract, Input
+from toypycmor.memory import MemoryEstimate, estimate
 from toypycmor.pipeline import Pipeline, PipelineError, validate
 from toypycmor.rules import Rule, RunConfig
 from toypycmor.run import RunError, StepRecord, run
@@ -83,6 +85,7 @@ class Diagnosis:
     stages: tuple[Stage, ...]
     inputs: tuple[InputSummary, ...] = ()
     record: tuple[StepRecord, ...] = field(default=())
+    memory: MemoryEstimate | None = None
 
     @property
     def ok(self) -> bool:
@@ -172,6 +175,7 @@ def _inputs_stage(
                 years=config.years,
                 units=units,
                 units_source=config.units_table or "",
+                period=contract.variable.frequency,
             )
         except InputError as err:
             findings.append(Finding("input", spec.name, str(err)))
@@ -204,6 +208,7 @@ def diagnose(rule: Rule, config: RunConfig) -> Diagnosis:
     inputs_stage, summaries, ds = _inputs_stage(contract, config)
     stages.append(inputs_stage)
     record: tuple[StepRecord, ...] = ()
+    memory = None
     if pipeline is None or ds is None:
         why = "the rule doesn't validate" if pipeline is None else "the inputs didn't open"
         stages.append(Stage("run", Status.SKIPPED, notes=(f"skipped: {why}",)))
@@ -218,8 +223,21 @@ def diagnose(rule: Rule, config: RunConfig) -> Diagnosis:
             stages.append(Stage("run", Status.FAILED, tuple(err.findings), notes))
         else:
             record = result.record
-            stages.append(Stage("run", Status.OK, notes=_unneeded(pipeline, record)))
-    return Diagnosis(rule.name, str(contract.compound_name), tuple(stages), summaries, record)
+            memory = estimate(
+                ds,
+                result.dataset,
+                contract.output_name,
+                threads=config.threads,
+                workers=config.workers,
+                budget_bytes=config.memory_budget,
+            )
+            notes = _unneeded(pipeline, record)
+            if memory is not None:
+                notes += (f"warning: {memory}" if memory.over_budget else str(memory),)
+            stages.append(Stage("run", Status.OK, notes=notes))
+    return Diagnosis(
+        rule.name, str(contract.compound_name), tuple(stages), summaries, record, memory
+    )
 
 
 def _unneeded(pipeline: Pipeline, record: tuple[StepRecord, ...]) -> tuple[str, ...]:

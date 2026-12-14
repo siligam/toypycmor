@@ -100,3 +100,9 @@ class RunConfig:
     output_root: Path | None = None
     time_units: str = "days since 1850-01-01"
     source: Path | None = None
+    memory_budget: int | None = None
+    """Bytes; ``diagnose`` warns when its estimate is above it. From ``[compute] memory_budget``."""
+    threads: int | None = None
+    """Threads (per worker, with ``workers``) the estimate assumes. From ``[compute] threads``."""
+    workers: int | None = None
+    """Distributed workers the estimate assumes; it is then per worker. ``[compute] workers``."""

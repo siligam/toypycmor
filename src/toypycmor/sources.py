@@ -4,8 +4,12 @@ Not a step: it sits before the steps, like ``write`` sits after them.
 
 - Each input's ``pattern`` (a regular expression on the file name, from the rule) selects files
   in the input directory. No match is an error naming the input and the pattern.
-- Files are opened with Dask, one chunk per file; only the input's variable and its
-  coordinates are kept.
+- Files are opened lazily with Dask; only the input's variable and its coordinates are kept.
+  One chunk per file, except for input finer than the output (daily for a monthly mean): then
+  one chunk per output period (``period``, the output frequency), cut before Dask reads, so a
+  monthly output chunk reads one month of the file. One chunk per file would make all twelve
+  months depend on the whole year, and a distributed cluster then copies that year to every
+  worker that computes one of its months.
 - ``years`` (first, last) selects time steps; asking for years the files don't have is an error.
 - Named inputs are merged with ``join="exact"``: inputs that don't share their coordinates
   (one month short) are refused, never silently cut to the common part.
@@ -78,23 +82,57 @@ def _time_dim(ds: xr.Dataset) -> str | None:
     return dims[0] if len(dims) == 1 else None
 
 
+_PERIOD_DAYS = {"day": 1.0, "mon": 30.0, "yr": 365.0}
+
+
+def period_chunks(values: np.ndarray, period: str) -> tuple[int, ...]:
+    """Time steps per calendar period, in order: (31, 29, 31, ...) for daily 2000 by month."""
+    starts = [period_start(t, period) for t in _dates(values)]
+    return tuple(len(list(group)) for _, group in itertools.groupby(starts))
+
+
+def _finer_than(values: np.ndarray, period: str) -> bool:
+    if period not in _PERIOD_DAYS or values.size < 2:
+        return False
+    dates = _dates(values)
+    days = np.median([(b - a).total_seconds() / 86400 for a, b in itertools.pairwise(dates)])
+    return bool(days < _PERIOD_DAYS[period] * 0.85)
+
+
+def _open_file(path: Path, period: str | None) -> xr.Dataset:
+    """One file, lazy: one Dask chunk, or one per ``period`` if the file is finer than that."""
+    ds = xr.open_dataset(path, decode_times=xr.coders.CFDatetimeCoder(use_cftime=None))
+    time = _time_dim(ds)
+    chunks: dict[str, tuple[int, ...]] = {}
+    if period is not None and time is not None and _finer_than(ds[time].values, period):
+        chunks[time] = period_chunks(ds[time].values, period)
+    return ds.chunk(chunks)
+
+
 def _open(
     directory: Path,
     spec: Input,
     years: tuple[int, int] | None,
     units: Mapping[str, str],
     units_source: str,
+    period: str | None,
 ) -> xr.Dataset:
     files = find_files(directory, spec)
-    ds = xr.open_mfdataset(
-        files,
-        combine="by_coords",
+    opened = [_open_file(f, period) for f in files]
+    ds = xr.combine_by_coords(
+        opened,
         data_vars="minimal",
         coords="minimal",
         compat="override",
-        chunks={},
-        decode_times=xr.coders.CFDatetimeCoder(use_cftime=None),
+        combine_attrs="override",
     )
+    assert isinstance(ds, xr.Dataset)
+
+    def close() -> None:  # as open_mfdataset does
+        for part in opened:
+            part.close()
+
+    ds.set_close(close)
     if spec.variable not in ds.data_vars:
         raise InputError(
             f"input {spec.name!r}: no variable {spec.variable!r} in {files[0].name} "
@@ -200,9 +238,13 @@ def open_input(
     years: tuple[int, int] | None = None,
     units: Mapping[str, str] | None = None,
     units_source: str = "",
+    period: str | None = None,
 ) -> xr.Dataset:
-    """One named input: its files, opened lazily, units filled from ``units``, gaps refused."""
-    ds = _open(Path(directory), spec, years, units or {}, units_source)
+    """One named input: its files, opened lazily, units filled from ``units``, gaps refused.
+
+    ``period``: the output frequency (``mon``); input finer than that is chunked by it.
+    """
+    ds = _open(Path(directory), spec, years, units or {}, units_source, period)
     _check_gaps(ds, spec.name, years)
     return ds
 
@@ -258,7 +300,14 @@ def open_inputs(
     """
     units = load_units_table(units_table) if units_table else {}
     parts = [
-        open_input(Path(directory), spec, years=years, units=units, units_source=units_table or "")
+        open_input(
+            Path(directory),
+            spec,
+            years=years,
+            units=units,
+            units_source=units_table or "",
+            period=contract.variable.frequency,
+        )
         for spec in contract.inputs.values()
     ]
     return merge_inputs(contract, parts)

@@ -65,6 +65,11 @@ units = "awiesm3.units:XIOS"
 root = "demo/cmorized"
 ```
 
+An optional `[compute]` table sets what `diagnose`'s memory estimate assumes: `threads = 4`
+(Dask's default when unset), `workers = 8` for a distributed cluster (the estimate is then per
+worker, with `threads` per worker), and `memory_budget = "8 GB"`, above which it warns. Run
+under an active `dask.distributed` client, the estimate takes workers and threads from it.
+
 **A rule** is one output variable: its CMIP7 compound name, its named inputs with the units
 expected of them, the grid, and the steps in order.
 
@@ -133,6 +138,7 @@ rule rsut -> atmos.rsut.tavg-u-hxy-u.mon.glb
     tsr
       ...
   run        ok
+    note: memory: about 36.00 kiB at peak with 8 threads; each of 2 output chunks (up to 6.00 kiB) needs 2 input chunks (12.00 kiB)
     steps that ran:
       1 linear_combination: +output_present, units_known  [2 ms]
       2 xios_time: +dimensions_correct  [6 ms]
@@ -160,7 +166,12 @@ Four stages:
   what became true at that step. `(changed nothing)` marks a step that left the dataset exactly as
   it was; for a step of the rule itself (not from a fragment) the run stage adds a note asking
   whether it is needed. If the run stops, `diagnose` tries each later step once in front of the
-  failing one and adds a `fix:` note for each move that makes the run pass.
+  failing one and adds a `fix:` note for each move that makes the run pass. After a good run
+  the `memory:` note estimates the write's peak, from the lazy graph only: each output chunk
+  traced back to the input chunks it needs (here one file per year and input), times the
+  threads that work at once. Daily input for a monthly variable is chunked by month, not by
+  file, so each monthly output reads only its own month; with one chunk per year, the
+  workers of a distributed cluster would each copy whole years.
 
 Nothing is computed beyond what the checks need, and nothing is written.
 
@@ -189,6 +200,8 @@ The inputs are not cut to their common part. Other problems are named the same w
 | a step name typo | `no step 'set_time_bound'; did you mean 'set_time_bounds'?` |
 | `xios_time` before `linear_combination` | `[1 xios_time] dimensions_correct (rsut): ... no output variable yet`, and `fix: moving step 2 linear_combination before step 1 xios_time makes the run pass` |
 | `convert_units` moved to the end | runs as written, with `advice: [10 convert_units] order ...: runs after the describing step 4 set_time_bounds (finish) ...` |
+| a model step that subtracts the time mean | `memory: ... needs all 4 input chunks ...`: every output chunk waits for all of time |
+| an estimate above `[compute] memory_budget` | `warning: memory: ...; over the memory budget of 8.00 GiB` |
 | `convert_units` in `tas`, whose input is already in K | `3 convert_units changed nothing on this input; is it needed?` |
 
 `diagnose` reports every stage it can reach in one go. A broken step list and a missing month

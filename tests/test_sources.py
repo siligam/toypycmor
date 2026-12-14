@@ -5,7 +5,14 @@ import pytest
 import xarray as xr
 
 from toypycmor.checks import Status, run_checks
-from toypycmor.sources import InputError, gaps_and_duplicates, open_inputs
+from toypycmor.memory import estimate
+from toypycmor.sources import (
+    InputError,
+    gaps_and_duplicates,
+    open_input,
+    open_inputs,
+    period_chunks,
+)
 
 TAS_STEM = "atm_remapped_1m_2t_1m"
 RSUT_STEMS = ("atm_remapped_1m_tisr_1m", "atm_remapped_1m_tsr_1m")
@@ -39,6 +46,38 @@ def test_opens_lazily_and_keeps_only_the_variable(xios_files):
         f"{TAS_STEM}_2000-2000.nc",
         f"{TAS_STEM}_2001-2001.nc",
     ]
+
+
+def daily_tas_contract_from_rule():
+    from conftest import EXAMPLES, FRAGMENTS, IDENTITY, MODEL
+
+    from toypycmor.rules import load_rule
+
+    rule = load_rule(EXAMPLES / "rules" / "tas_from_daily.toml", FRAGMENTS)
+    return rule.contract(IDENTITY, MODEL)
+
+
+def test_input_finer_than_the_output_is_chunked_by_output_period(xios_files):
+    # Daily files for a monthly mean: one chunk per month, cut before anything is read, so a
+    # monthly output chunk depends on one month of the file, not on the whole year.
+    xios_files("atm_remapped_1d_2t_1d", {"2t": "K"}, daily=True)
+    ds = open_inputs(daily_tas_contract_from_rule(), xios_files.directory)
+    assert ds["2t"].chunks is not None
+    time = ds["2t"].chunks[0]
+    assert time[:3] == (31, 29, 31) and len(time) == 24 and sum(time) == 731
+    monthly = ds.resample(time_counter="MS").mean()
+    found = estimate(ds, monthly, "2t", threads=1)
+    assert found is not None and (found.inputs_per_chunk, found.fan_out) == (1, 1)
+    assert period_chunks(ds["time_counter"].values[:60], "mon") == (31, 29)
+
+
+def test_input_as_coarse_as_the_output_keeps_one_chunk_per_file(xios_files):
+    xios_files("atm_remapped_1d_2t_1d", {"2t": "K"}, daily=True)
+    contract = daily_tas_contract_from_rule()
+    spec = next(iter(contract.inputs.values()))
+    for period in ("day", None):  # daily output, or no output frequency given
+        ds = open_input(xios_files.directory, spec, period=period)
+        assert ds["2t"].chunks is not None and ds["2t"].chunks[0] == (366, 365)
 
 
 def test_years_select_and_must_exist(xios_files):

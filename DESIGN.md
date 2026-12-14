@@ -249,6 +249,23 @@ run also names steps the rule wrote that changed nothing on this input (same dat
 encodings; fragment steps are left out), and when it stops, it tries each later step once in front of the failing
 one and suggests the moves that make the run pass.
 
+After a good dry run `diagnose()` estimates the write's peak memory (`toypycmor.memory`), from the lazy graph and the
+chunk shapes only. Each output chunk is traced back through the Dask graph to the input chunks it needs; output
+chunks that need the same input chunks share them. Peak = threads (at most one per distinct set of needed input
+chunks) × the largest set, capped at all the input, plus threads (at most one per output chunk) × the largest output
+chunk, plus inputs not backed by Dask. Steps declare nothing for this: the graph shows that an elementwise step needs
+one input chunk per output chunk and an anomaly against the time mean needs all of them. Measured on 192 × 384 XIOS-
+like files, the estimate was 0.6 to 0.85 of the extra memory the write really used. `[compute] memory_budget` in the
+run file turns it into a warning; `threads` and `workers` set what it assumes.
+
+On a distributed cluster the estimate is per worker, with one worker's threads; an active client sets both. Sharing
+only works within a worker: when one input chunk feeds several output chunks (fan-out), the scheduler queues those
+tasks without regard to where their input is, and each worker copies the chunk. Measured with yearly chunks of daily
+input and monthly outputs on four workers, every worker held all four years (435 MiB each, against 103 MiB estimated
+and 494 MiB for one process with four threads). So with fan-out the per-worker estimate counts all the input, and
+the input edge avoids fan-out by chunking finer-than-output input by output period (below): the same run then took
+about 25 MiB per worker.
+
 Order and correctness: `validate()` accepts any list in which each step's `requires` hold, so a step that needs
 something it doesn't declare lets a wrong order through, and the run writes a different file without failing.
 `tests/test_order.py` runs a sample of the orders `validate()` accepts for each example rule and requires each to
@@ -278,6 +295,8 @@ into the CF `history` attribute when the file is written.
 
 - **Input:** `open_inputs(contract, directory, years=...)`. Each named input's `pattern` (a regular expression on the
   file name) selects its files; they are opened with Dask, one chunk per file, keeping only the input's variable.
+  Input finer than the output (daily for a monthly mean) gets one chunk per output period instead, cut before Dask
+  reads, so each output chunk depends on its own input chunks only.
   Named inputs are merged with `join="exact"`: inputs that don't line up (one a year short) are refused, never cut to
   the common part. Gaps and duplicates are named as ranges before any step runs (`missing 2000-03..2000-05,
   2001-11`), stepping through the data's own calendar, for daily, monthly and yearly input. The model's global
@@ -297,8 +316,7 @@ into the CF `history` attribute when the file is written.
   bounds no `coordinates` attribute (xarray would list the scalar height on them).
 
 Later, when the core is settled (they exist in the archive): all-or-nothing output per rule with a manifest, a run
-record that can re-run a rule, a runner for many rules, a memory estimate before compute, model plugins as installed
-packages.
+record that can re-run a rule, a runner for many rules, model plugins as installed packages.
 
 ## Layout
 
