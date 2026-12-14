@@ -9,7 +9,8 @@
 
 Each file gets its own ``tracking_id``. Time and its bounds are written as float64 in
 ``time_units`` with the data's own calendar; coordinates and bounds get no ``_FillValue``.
-The output variable is compressed as CMOR does: deflate level 1 with shuffle. How the input
+The output variable is compressed as CMOR does: deflate level 1 with shuffle, one on-disk chunk per
+time step. How the input
 files were stored (compression filters such as XIOS's blosc_zstd, on-disk chunks, the source
 path) is dropped from every variable: it describes the input, and netCDF refuses some of it.
 """
@@ -62,6 +63,19 @@ _STORAGE = frozenset(
 OUTPUT_COMPRESSION = {"zlib": True, "complevel": 1, "shuffle": True}  # as CMOR writes
 
 
+def _one_chunk_per_step(da: xr.DataArray, time: str | None) -> dict:
+    """On-disk chunks of one time step, every other dimension whole, as CMOR writes.
+
+    Without them netCDF picks chunks spanning many steps (32 months of a 720 x 1440 field), and
+    dask writes one step at a time: each compressed chunk is then rewritten once per step under
+    the file lock. On a 4-worker cluster that made a 400 MB write take 74 s instead of 4 s, and
+    the file 1.5 GB (the old copies stay in it).
+    """
+    if time is None or time not in da.dims:
+        return {}
+    return {"chunksizes": tuple(1 if d == time else da.sizes[d] for d in da.dims)}
+
+
 def _encode(ds: xr.Dataset, contract: Contract, time_units: str) -> xr.Dataset:
     out = ds.copy(deep=False)  # new variable objects, so encodings can change; data shared
     name = contract.output_name
@@ -78,8 +92,13 @@ def _encode(ds: xr.Dataset, contract: Contract, time_units: str) -> xr.Dataset:
         if var in out.data_vars:
             # Bounds: xarray would list scalar coordinates (height) on them too.
             out[var].encoding["coordinates"] = None
-    out[name].encoding = {**out[name].encoding, "dtype": dtype, **OUTPUT_COMPRESSION}
     time = time_coordinate(out, contract)
+    out[name].encoding = {
+        **out[name].encoding,
+        "dtype": dtype,
+        **OUTPUT_COMPRESSION,
+        **_one_chunk_per_step(out[name], time),
+    }
     if time is not None:
         calendar = _calendar(out, time)
         targets = [time]

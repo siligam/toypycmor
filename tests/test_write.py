@@ -64,6 +64,9 @@ def test_the_file_on_disk(make_xios, tmp_path):
         filters = nc["tas"].filters()
         assert (filters["zlib"], filters["complevel"], filters["shuffle"]) == (True, 1, True)
         assert not nc["lat"].filters()["zlib"]  # coordinates stay uncompressed, as with CMOR
+        # One chunk per time step: netCDF's own choice spans many steps, and the step-by-step
+        # write then recompresses each chunk once per step (74 s instead of 4 s on 400 MB).
+        assert nc["tas"].chunking() == [1, *nc["tas"].shape[1:]]
 
 
 @pytest.mark.usefixtures("awiesm3_steps")
