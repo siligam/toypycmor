@@ -138,7 +138,8 @@ rule rsut -> atmos.rsut.tavg-u-hxy-u.mon.glb
       2 xios_time: +dimensions_correct  [6 ms]
       3 deaccumulate: +-  [1 ms]
       4 convert_units: +units_correct  [0 ms]
-      5 set_time_bounds: +bounds_shape_valid, bounds_values_consistent, time_bounds_present, time_midpoint_correct  [1 ms]
+      5 set_time_bounds (finish): +bounds_shape_valid, bounds_values_consistent, time_bounds_present, time_midpoint_correct  [1 ms]
+      6 set_time_midpoint (finish): +- (changed nothing)  [1 ms]
       ...
   not checked: the written file (diagnose writes nothing)
 ```
@@ -147,7 +148,8 @@ Four stages:
 
 - **rule**: the step list works on paper. Every check a step requires must be true by then,
   either provided by an earlier step or assumed of the input. "Assumed of the input" lists
-  what the raw data must already satisfy because no step provides it.
+  what the raw data must already satisfy because no step provides it. A step placed after the
+  `set_*` steps gets an `advice:` note here (see below).
 - **vocabulary**: the identity, grid label and compound name against the CMIP7 vocabularies
   (esgvoc).
 - **inputs**: each named input on its own (files, variable, units, years, gaps), what it looks
@@ -155,7 +157,10 @@ Four stages:
   and the note says so.
 - **run**: the steps on the lazy data. After every step, the checks it provides must pass and
   nothing that was true may turn false unless the step says it invalidates it. The `+` list is
-  what became true at that step.
+  what became true at that step. `(changed nothing)` marks a step that left the dataset exactly as
+  it was; for a step of the rule itself (not from a fragment) the run stage adds a note asking
+  whether it is needed. If the run stops, `diagnose` tries each later step once in front of the
+  failing one and adds a `fix:` note for each move that makes the run pass.
 
 Nothing is computed beyond what the checks need, and nothing is written.
 
@@ -182,6 +187,9 @@ The inputs are not cut to their common part. Other problems are named the same w
 | no accumulation period anywhere | `period: no accumulation period: set [model] accumulation_period in the run file` |
 | `experiment_id = "picontrol"` | `'picontrol' is not a CMIP7 experiment term; did you mean 'piControl'?` |
 | a step name typo | `no step 'set_time_bound'; did you mean 'set_time_bounds'?` |
+| `xios_time` before `linear_combination` | `[1 xios_time] dimensions_correct (rsut): ... no output variable yet`, and `fix: moving step 2 linear_combination before step 1 xios_time makes the run pass` |
+| `convert_units` moved to the end | runs as written, with `advice: [10 convert_units] order ...: runs after the describing step 4 set_time_bounds (finish) ...` |
+| `convert_units` in `tas`, whose input is already in K | `3 convert_units changed nothing on this input; is it needed?` |
 
 `diagnose` reports every stage it can reach in one go. A broken step list and a missing month
 show up together.
