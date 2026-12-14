@@ -249,22 +249,31 @@ run also names steps the rule wrote that changed nothing on this input (same dat
 encodings; fragment steps are left out), and when it stops, it tries each later step once in front of the failing
 one and suggests the moves that make the run pass.
 
-After a good dry run `diagnose()` estimates the write's peak memory (`toypycmor.memory`), from the lazy graph and the
-chunk shapes only. Each output chunk is traced back through the Dask graph to the input chunks it needs; output
-chunks that need the same input chunks share them. Peak = threads (at most one per distinct set of needed input
-chunks) × the largest set, capped at all the input, plus threads (at most one per output chunk) × the largest output
-chunk, plus inputs not backed by Dask. Steps declare nothing for this: the graph shows that an elementwise step needs
-one input chunk per output chunk and an anomaly against the time mean needs all of them. Measured on 192 × 384 XIOS-
-like files, the estimate was 0.6 to 0.85 of the extra memory the write really used. `[compute] memory_budget` in the
-run file turns it into a warning; `threads` and `workers` set what it assumes.
+After a good dry run `diagnose()` gives an upper bound for the write's peak memory (`toypycmor.memory`), from the lazy
+graph and the chunk shapes only. It counts as [Cubed](https://cubed-dev.github.io/cubed/user-guide/memory.html) counts
+a task: a running task holds its input chunks up to 4 times (read, decompressed, worked on, the result being written)
+plus its output chunk; and as Dask budgets memory, per thread. Per worker: threads (at most one per output chunk) ×
+(4 × the input chunks one output chunk needs + one output chunk), plus the worker process itself, plus inputs not
+backed by Dask. Each output chunk is traced back through the Dask graph to the input chunks it needs; output chunks
+that need the same input chunks share them, so the input part never exceeds 4 × all the input. Steps declare nothing
+for this: the graph shows that an elementwise step needs one input chunk per output chunk and an anomaly against the
+time mean needs all of them. `[compute] memory_budget` in the run file turns it into a warning; `threads` and
+`workers` set what it assumes. Under an active `dask.distributed` client the client gives the workers, threads, the
+budget (the workers' memory limit, unless `memory_budget` is set) and the worker process itself (an idle worker's
+memory).
 
-On a distributed cluster the estimate is per worker, with one worker's threads; an active client sets both. Sharing
-only works within a worker: when one input chunk feeds several output chunks (fan-out), the scheduler queues those
-tasks without regard to where their input is, and each worker copies the chunk. Measured with yearly chunks of daily
-input and monthly outputs on four workers, every worker held all four years (435 MiB each, against 103 MiB estimated
-and 494 MiB for one process with four threads). So with fan-out the per-worker estimate counts all the input, and
-the input edge avoids fan-out by chunking finer-than-output input by output period (below): the same run then took
-about 25 MiB per worker.
+Why a bound and not an estimate: measured on Levante (2026-12-14, 4 nodes, 16 workers or 4, 1 to 16 threads each,
+8 years of daily 720 × 1440 input in monthly chunks of 123 MiB), one running task took 2.3 × its input chunk, but
+memory grew far slower than threads: 16 threads held about 6 chunks, not 16. Dask hands a worker only about as many
+input reads as it has threads, and they queue. So "threads × chunk × a factor" was too low at 1 to 2 threads and 2 to
+5 times too high at 8 to 16 for any one factor. The bound was 1.7 times the measured peak with one thread and 10 times
+with sixteen, and never below it: safe for "this won't fit", not a prediction.
+
+Fan-out: when one input chunk feeds several output chunks, the scheduler queues those tasks without regard to where
+their input is, and each worker copies the chunk. Measured with yearly chunks of daily input and monthly outputs, 16
+workers copied 33 to 60 GB between them. The bound needs no extra term for it (each task's inputs are counted, copied
+or not; 11.3 GiB bound, 3.9 GiB measured), and the note names it. The input edge avoids fan-out by chunking
+finer-than-output input by output period (below): then nothing is copied.
 
 Order and correctness: `validate()` accepts any list in which each step's `requires` hold, so a step that needs
 something it doesn't declare lets a wrong order through, and the run writes a different file without failing.

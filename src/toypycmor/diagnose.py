@@ -11,8 +11,9 @@ reports each one, so a new rule can be fixed in one pass instead of one error at
    Steps the rule wrote itself that changed nothing are named (shared fragments are left out:
    their steps are meant to do nothing for some variables). If the run stops, each later step
    is tried once in front of the failing one; a move that makes the run pass is suggested. The
-   rule itself is never changed. After a good run, the memory estimate for the write
-   (``toypycmor.memory``), from the lazy graph; a warning if it's over ``[compute] memory_budget``.
+   rule itself is never changed. After a good run, an upper bound for the write's memory
+   (``toypycmor.memory``), from the lazy graph; a warning if it's over ``[compute] memory_budget``
+   or, under a distributed client, the workers' memory limit.
 
 A failed rule or input stage skips the run (there is nothing to run); a vocabulary problem
 doesn't. Nothing is written, so the checks on the written file are not part of the report.

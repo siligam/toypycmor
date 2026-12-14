@@ -65,10 +65,11 @@ units = "awiesm3.units:XIOS"
 root = "demo/cmorized"
 ```
 
-An optional `[compute]` table sets what `diagnose`'s memory estimate assumes: `threads = 4`
-(Dask's default when unset), `workers = 8` for a distributed cluster (the estimate is then per
+An optional `[compute]` table sets what `diagnose`'s memory bound assumes: `threads = 4`
+(Dask's default when unset), `workers = 8` for a distributed cluster (the bound is then per
 worker, with `threads` per worker), and `memory_budget = "8 GB"`, above which it warns. Run
-under an active `dask.distributed` client, the estimate takes workers and threads from it.
+under an active `dask.distributed` client, the bound takes workers and threads from it, and
+the workers' memory limit as the budget.
 
 **A rule** is one output variable: its CMIP7 compound name, its named inputs with the units
 expected of them, the grid, and the steps in order.
@@ -138,7 +139,7 @@ rule rsut -> atmos.rsut.tavg-u-hxy-u.mon.glb
     tsr
       ...
   run        ok
-    note: memory: about 36.00 kiB at peak with 8 threads; each of 2 output chunks (up to 6.00 kiB) needs 2 input chunks (12.00 kiB)
+    note: memory: up to 108.00 kiB at peak with 8 threads; each of 2 output chunks (up to 6.00 kiB) needs 2 input chunks (12.00 kiB), counted 4 times for reading, decoding and computing
     steps that ran:
       1 linear_combination: +output_present, units_known  [2 ms]
       2 xios_time: +dimensions_correct  [6 ms]
@@ -167,9 +168,10 @@ Four stages:
   it was; for a step of the rule itself (not from a fragment) the run stage adds a note asking
   whether it is needed. If the run stops, `diagnose` tries each later step once in front of the
   failing one and adds a `fix:` note for each move that makes the run pass. After a good run
-  the `memory:` note estimates the write's peak, from the lazy graph only: each output chunk
-  traced back to the input chunks it needs (here one file per year and input), times the
-  threads that work at once. Daily input for a monthly variable is chunked by month, not by
+  the `memory:` note is an upper bound for the write's peak, from the lazy graph only: each
+  output chunk traced back to the input chunks it needs (here one file per year and input),
+  counted 4 times (reading, decoding, computing), times the threads that work at once. Dask
+  usually stays well below it; it is for saying "this won't fit". Daily input for a monthly variable is chunked by month, not by
   file, so each monthly output reads only its own month; with one chunk per year, the
   workers of a distributed cluster would each copy whole years.
 
