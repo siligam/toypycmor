@@ -8,11 +8,16 @@ reports each one, so a new rule can be fixed in one pass instead of one error at
 3. **inputs**: each named input on its own (files, variable, units, years, gaps), then the merge.
    It also says what each input looks like, which is what to compare with the rule.
 4. **run**: the steps on the lazy data, with every per-step check; where it stops and why.
+   Steps the rule wrote itself that changed nothing are named (shared fragments are left out:
+   their steps are meant to do nothing for some variables). If the run stops, each later step
+   is tried once in front of the failing one; a move that makes the run pass is suggested. The
+   rule itself is never changed.
 
 A failed rule or input stage skips the run (there is nothing to run); a vocabulary problem
 doesn't. Nothing is written, so the checks on the written file are not part of the report.
 """
 
+import dataclasses
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -136,6 +141,7 @@ def _rule_stage(rule: Rule, contract: Contract) -> tuple[Stage, Pipeline | None]
     notes = []
     if pipeline.assumed:
         notes.append("assumed of the input: " + ", ".join(sorted(pipeline.assumed)))
+    notes += [f"advice: {f}" for f in pipeline.advice]
     return Stage("rule", Status.OK, notes=tuple(notes)), pipeline
 
 
@@ -206,8 +212,43 @@ def diagnose(rule: Rule, config: RunConfig) -> Diagnosis:
             result = run(pipeline, ds)
         except RunError as err:
             record = err.record
-            stages.append(Stage("run", Status.FAILED, tuple(err.findings)))
+            notes = _unneeded(pipeline, record) + _moves_that_work(
+                rule, contract, pipeline, ds, err
+            )
+            stages.append(Stage("run", Status.FAILED, tuple(err.findings), notes))
         else:
             record = result.record
-            stages.append(Stage("run", Status.OK))
+            stages.append(Stage("run", Status.OK, notes=_unneeded(pipeline, record)))
     return Diagnosis(rule.name, str(contract.compound_name), tuple(stages), summaries, record)
+
+
+def _unneeded(pipeline: Pipeline, record: tuple[StepRecord, ...]) -> tuple[str, ...]:
+    """Steps the rule wrote itself (not from a fragment) that left the data as it was."""
+    own = {s.label for s in pipeline.steps if s.fragment is None}
+    return tuple(
+        f"{r.label} changed nothing on this input; is it needed?"
+        for r in record
+        if r.changed_nothing and r.label in own
+    )
+
+
+def _moves_that_work(
+    rule: Rule, contract: Contract, pipeline: Pipeline, ds: xr.Dataset, err: RunError
+) -> tuple[str, ...]:
+    """Try each later step once in front of the step where the run stopped."""
+    labels = [s.label for s in pipeline.steps]
+    stopped = next((f.step for f in err.findings if f.step in labels), None)
+    if stopped is None:
+        return ()
+    at = labels.index(stopped)
+    calls = list(rule.steps)
+    works = []
+    for later in range(at + 1, len(calls)):
+        moved = [*calls[:at], calls[later], *calls[at:later], *calls[later + 1 :]]
+        renumbered = [dataclasses.replace(c, position=i) for i, c in enumerate(moved, start=1)]
+        try:
+            run(validate(contract, renumbered), ds)
+        except PipelineError, RunError:
+            continue
+        works.append(f"fix: moving step {labels[later]} before step {stopped} makes the run pass")
+    return tuple(works)

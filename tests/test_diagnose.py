@@ -88,6 +88,32 @@ def test_a_run_problem_names_the_step(xios_files):
     assert [r.label for r in found.record] == ["1 linear_combination", "2 xios_time"]
 
 
+@pytest.mark.usefixtures("awiesm3_steps")
+def test_a_step_the_rule_wrote_that_changed_nothing(xios_files):
+    xios_files("atm_remapped_1m_2t_1m", {"2t": "K"})
+    tas = load_rule(EXAMPLES / "rules" / "tas.toml", FRAGMENTS)
+    found = diagnose(tas, config(xios_files))
+    assert found.ok, str(found)
+    # 2t is already in K. set_time_midpoint changes nothing either, but it comes from the shared
+    # fragment, which is meant to fit variables that don't need every step.
+    assert found["run"].notes == ("3 convert_units changed nothing on this input; is it needed?",)
+
+
+@pytest.mark.usefixtures("awiesm3_steps")
+def test_a_failed_run_suggests_a_move_that_works(xios_files):
+    xios_files(TISR, {"tisr": "J m-2"})
+    xios_files(TSR, {"tsr": "J m-2"}, seed=2)
+    first, second, *rest = RSUT.steps
+    swapped = [dataclasses.replace(c, position=i) for i, c in enumerate([second, first, *rest], 1)]
+    found = diagnose(dataclasses.replace(RSUT, steps=tuple(swapped)), config(xios_files))
+    assert found["rule"].status is Status.OK  # the declarations allow this order
+    assert found["run"].status is Status.FAILED
+    assert "[1 xios_time] dimensions_correct" in str(found["run"].findings[0])
+    assert found["run"].notes == (
+        "fix: moving step 2 linear_combination before step 1 xios_time makes the run pass",
+    )
+
+
 def _run_file(tmp_path, xios_files):
     path = tmp_path / "run.toml"
     path.write_text(

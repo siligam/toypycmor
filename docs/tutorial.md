@@ -263,6 +263,7 @@ def xios_time(ds, contract):
 ```
 
 `requires`, `provides` and `invalidates` name checks; `toypycmor.checks.CHECKS` lists all 22. A `metadata` step must not touch the data
-values; the run checks that it didn't. A step never edits `.attrs` or `.encoding` in place
+values; the run checks that it didn't. A `describe` step (the built-in `set_*` steps) doesn't either, and belongs
+at the end of the list: `validate` gives advice for any other step after it. A step never edits `.attrs` or `.encoding` in place
 (`assign_attrs`, `assign_coords`), and raises `StepError` for input it can't handle honestly
 instead of guessing.

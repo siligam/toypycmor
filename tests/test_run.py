@@ -101,6 +101,43 @@ def test_a_metadata_step_that_changes_data(tas_contract, make_xios):
     assert found == ["[1 sneaky] kind (tas): a metadata step changed the data values"]
 
 
+def test_a_describe_step_that_changes_data(tas_contract, make_xios):
+    @step(kind="describe")
+    def sneaky(ds, contract):
+        """Says describe, changes values."""
+        return ds.assign(tas=ds["tas"] * 1.0)
+
+    found, _ = stopped(by_hand(tas_contract, (sneaky, None)), make_xios({"tas": "K"}))
+    assert found == ["[1 sneaky] kind (tas): a describe step changed the data values"]
+
+
+def test_the_record_says_when_a_step_changed_nothing(tas_contract, make_xios):
+    @step(kind="metadata")
+    def idle(ds, contract):
+        """Returns its input."""
+        return ds
+
+    @step(kind="metadata")
+    def tidy(ds, contract):
+        """Shallow copies of the dataset and its variable: new objects, nothing changed."""
+        return ds.copy().assign(tas=ds["tas"].copy(deep=False))
+
+    ds = make_xios({"tas": "K"}).rename(time_counter="time")
+    p = by_hand(
+        tas_contract, (idle, None), (tidy, None), (resolve_step("set_spatial_bounds"), None)
+    )
+    record = _record(p, ds)
+    assert [r.changed_nothing for r in record] == [True, True, False]
+    assert str(record[0]).startswith("1 idle: +- (changed nothing)")
+
+
+def _record(p, ds):
+    try:
+        return run(p, ds).record
+    except RunError as err:  # the end checks fail: only the record matters here
+        return err.record
+
+
 def test_a_step_that_doesnt_deliver(tas_contract, make_xios):
     @step(provides={"units_correct"}, kind="data")
     def no_op(ds, contract):

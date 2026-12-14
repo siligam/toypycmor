@@ -198,7 +198,12 @@ _RESAMPLE = {"day": "D", "mon": "MS", "yr": "YS"}
 @step(
     requires={"output_present"},
     provides={"frequency_matches"},
-    invalidates={"time_bounds_present", "time_midpoint_correct"},
+    invalidates={
+        "time_bounds_present",
+        "time_midpoint_correct",
+        "variable_attrs_correct",
+        "fill_value_set",
+    },
     kind="data",
 )
 def time_mean(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
@@ -242,9 +247,9 @@ def time_mean(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
 
 
 @step(
-    requires={"frequency_matches"},
+    requires={"output_present", "dimensions_correct", "frequency_matches"},
     provides={"time_bounds_present", "bounds_shape_valid", "bounds_values_consistent"},
-    kind="metadata",
+    kind="describe",
 )
 def set_time_bounds(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
     """Time bounds: the calendar period of each value (month start to next month start)."""
@@ -261,7 +266,11 @@ def set_time_bounds(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
     return ds.assign_coords({time: ds[time].assign_attrs(bounds=bnds)})
 
 
-@step(requires={"time_bounds_present"}, provides={"time_midpoint_correct"}, kind="metadata")
+@step(
+    requires={"output_present", "dimensions_correct", "time_bounds_present"},
+    provides={"time_midpoint_correct"},
+    kind="describe",
+)
 def set_time_midpoint(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
     """Move each time value to the midpoint of its bounds."""
     time = _time(ds, contract)
@@ -286,7 +295,7 @@ def _edges(values: np.ndarray) -> np.ndarray:
 @step(
     requires={"coordinates_monotonic"},
     provides={"spatial_bounds_present", "bounds_shape_valid", "bounds_values_consistent"},
-    kind="metadata",
+    kind="describe",
 )
 def set_spatial_bounds(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
     """Latitude and longitude bounds halfway between points, all float64; latitude kept in ±90."""
@@ -353,7 +362,7 @@ def select_pressure_levels(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
 # --- attributes ---------------------------------------------------------------------------
 
 
-@step(provides={"scalar_coordinates_correct"}, kind="metadata")
+@step(provides={"scalar_coordinates_correct"}, kind="describe")
 def set_scalar_coordinates(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
     """Add the table's scalar coordinates (height = 2 m) with their attributes."""
     for axis in contract.variable.scalar_axes:
@@ -363,9 +372,14 @@ def set_scalar_coordinates(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
 
 
 @step(
-    requires={"dimensions_correct", "scalar_coordinates_correct"},
+    requires={
+        "output_present",
+        "dimensions_correct",
+        "vertical_levels_correct",
+        "scalar_coordinates_correct",
+    },
     provides={"coordinate_attrs_correct", "coordinates_attr_consistent"},
-    kind="metadata",
+    kind="describe",
 )
 def set_coordinate_attributes(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
     """CF attributes on the coordinates, and the output's 'coordinates' list of scalars.
@@ -391,7 +405,7 @@ def set_coordinate_attributes(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
 @step(
     requires={"output_present"},
     provides={"variable_attrs_correct", "fill_value_set"},
-    kind="metadata",
+    kind="describe",
 )
 def set_variable_attributes(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
     """The table's standard_name, long_name, cell_methods and positive; _FillValue 1e20."""

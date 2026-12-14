@@ -21,7 +21,9 @@ There is no CI. Run `uv run pre-commit install` once per clone and NEVER commit 
 - ALWAYS declare a new step with `@step(requires=..., provides=..., invalidates=...)` in `src/toypycmor/steps/` and
   a new check with `@check("<name>")` in `src/toypycmor/checks/`.
 - NEVER add automatic step ordering or run steps in parallel. The step list is the one the user wrote (DESIGN.md,
-  "Not in scope").
+  "Not in scope"); advice and suggested moves are fine.
+- When `tests/test_order.py` fails, a step's declarations are missing something: fix the declarations, never the
+  test.
 - ALWAYS find variables by role in checks, never by output name.
 - ALWAYS sort what you iterate over (sets, keys), so results don't depend on the hash seed.
 - Raise the module's own error class (`StepError`, `WriteError`, `InputError`, ...), not a bare exception.

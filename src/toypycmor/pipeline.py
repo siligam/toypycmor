@@ -12,6 +12,11 @@ Input checks are assumptions too, checked first.
 Walking the list in order, a step's ``requires`` must hold at that point: assumed, provided
 earlier and not invalidated since, or not applicable. A check a step invalidates must be
 provided again later. Everything wrong is reported at once, each with its step.
+
+A list that validates can still be in a risky order. ``Pipeline.advice`` says so, without
+refusing the list: a ``describe`` step (bounds, coordinates, attributes from the table) describes
+the final result, so a step that comes after one can undo what it set. The list is never
+reordered; what runs is what the user wrote.
 """
 
 from collections.abc import Iterable, Sequence
@@ -50,6 +55,8 @@ class Pipeline:
     assumed: frozenset[str]
     """Checks the input must already satisfy: input checks and output checks no step provides."""
     not_applicable: frozenset[str]
+    advice: tuple[Finding, ...] = ()
+    """Order problems that don't stop the list: steps after the describing steps."""
 
     def __str__(self) -> str:
         lines = [f"pipeline for {self.contract.compound_name}:"]
@@ -60,6 +67,7 @@ class Pipeline:
         lines.append(f"  assumed of the input: {', '.join(sorted(self.assumed))}")
         if self.not_applicable:
             lines.append(f"  not applicable: {', '.join(sorted(self.not_applicable))}")
+        lines += [f"  advice: {f}" for f in self.advice]
         return "\n".join(lines)
 
 
@@ -129,7 +137,26 @@ def validate(contract: Contract, calls: Sequence[StepCall]) -> Pipeline:
             )
     if findings:
         raise PipelineError(f"steps for {contract.compound_name}", findings)
-    return Pipeline(contract, tuple(steps), assumed, not_applicable)
+    return Pipeline(contract, tuple(steps), assumed, not_applicable, _order_advice(steps))
+
+
+def _order_advice(steps: list[BoundStep]) -> tuple[Finding, ...]:
+    """A step that isn't a ``describe`` step, after one: it can undo what that step set."""
+    advice = []
+    described: list[BoundStep] = []
+    for s in steps:
+        if s.step.kind == "describe":
+            described.append(s)
+            continue
+        if not described:
+            continue
+        first = described[0]
+        message = (
+            f"runs after the describing step {first.label}; describing steps belong at the end, "
+            f"after every step that changes the data or its structure: move it before {first.label}"
+        )
+        advice.append(Finding("order", s.step.name, message, s.label))
+    return tuple(advice)
 
 
 def _why_missing(

@@ -10,7 +10,8 @@
 - ``invalidates``: checks it breaks on purpose (a time mean drops the time bounds). They must be
   provided again by a later step.
 - ``kind``: ``metadata`` steps leave the data variable's values alone; ``data`` steps may change
-  them and must stay lazy.
+  them and must stay lazy; ``describe`` steps leave the values alone too and describe the final
+  result (bounds, coordinates, attributes from the table), so they belong at the end of the list.
 - ``params``: a frozen dataclass for the step's parameters from the rule, or ``None``.
 
 A step with parameters is called ``f(ds, contract, params)``, without ``f(ds, contract)``.
@@ -29,7 +30,7 @@ import xarray as xr
 from toypycmor.checks import get_check
 from toypycmor.contract import Contract
 
-Kind = Literal["metadata", "data"]
+Kind = Literal["metadata", "data", "describe"]
 
 
 class StepError(RuntimeError):
@@ -76,8 +77,8 @@ def step(
         both = sets["provides"] & sets["invalidates"]
         if both:
             raise ValueError(f"a step can't both provide and invalidate {sorted(both)}")
-        if kind not in ("metadata", "data"):
-            raise ValueError(f"kind must be 'metadata' or 'data', not {kind!r}")
+        if kind not in ("metadata", "data", "describe"):
+            raise ValueError(f"kind must be 'metadata', 'data' or 'describe', not {kind!r}")
         if params is not None and not is_dataclass(params):
             raise TypeError("params must be a dataclass")
         doc = (function.__doc__ or "").strip().splitlines()

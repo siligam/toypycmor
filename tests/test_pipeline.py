@@ -68,8 +68,10 @@ def test_a_step_before_what_it_needs(tas_contract):
     steps.remove("set_time_midpoint")
     steps.insert(1, "set_time_midpoint")
     assert findings(tas_contract, steps) == [
+        "[2 set_time_midpoint] output_present (set_time_midpoint): required, but only "
+        "provided later, by step 3 rename_to_output; move that step earlier",
         "[2 set_time_midpoint] time_bounds_present (set_time_midpoint): required, but only "
-        "provided later, by step 5 set_time_bounds; move that step earlier"
+        "provided later, by step 5 set_time_bounds; move that step earlier",
     ]
 
 
@@ -83,6 +85,26 @@ def test_a_time_mean_after_the_bounds(tas_contract):
         "[6 time_mean] time_bounds_present (time_mean): invalidated here and not provided again",
         "[6 time_mean] time_midpoint_correct (time_mean): invalidated here and not provided again",
     ]
+
+
+@pytest.mark.usefixtures("awiesm3_steps")
+def test_a_step_after_the_describing_steps_validates_with_advice(tas_contract):
+    steps = TAS_STEPS.copy()
+    steps.remove("convert_units")
+    steps.append("convert_units")
+    pipeline = validate(tas_contract, calls(*steps))
+    assert [str(f) for f in pipeline.advice] == [
+        "[9 convert_units] order (convert_units): runs after the describing step "
+        "3 set_time_bounds; describing steps belong at the end, after every step that changes "
+        "the data or its structure: move it before 3 set_time_bounds"
+    ]
+    assert [s.step.name for s in pipeline.steps][-1] == "convert_units"  # never reordered
+    assert "advice: [9 convert_units] order" in str(pipeline)
+
+
+@pytest.mark.usefixtures("awiesm3_steps")
+def test_the_written_tas_list_gets_no_advice(tas_contract):
+    assert validate(tas_contract, calls(*TAS_STEPS)).advice == ()
 
 
 @pytest.mark.usefixtures("awiesm3_steps")

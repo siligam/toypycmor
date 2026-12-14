@@ -8,8 +8,10 @@
    - what the step provides must not fail;
    - a check that passed before and fails now must be one the step declared it invalidates;
      anything else is a regression, named with the step that caused it;
-   - a ``metadata`` step must leave the data alone: the input and output variables keep the same
-     Dask graph (or numpy buffer). Nothing is computed to find out.
+   - a ``metadata`` or ``describe`` step must leave the data alone: the input and output variables
+     keep the same Dask graph (or numpy buffer). Nothing is computed to find out.
+   - a step that left the dataset exactly as it was (same variables, same data objects, same
+     attributes and encodings) is recorded as ``changed_nothing``; ``diagnose`` reports it.
 4. At the end, every output check must pass or be ``na``.
 
 The first step with a problem stops the run; ``RunError`` lists its findings.
@@ -45,11 +47,14 @@ class StepRecord:
     now_passing: tuple[str, ...]
     invalidated: tuple[str, ...]
     seconds: float
+    changed_nothing: bool = False
 
     def __str__(self) -> str:
         parts = [f"{self.label}: +{', '.join(self.now_passing) or '-'}"]
         if self.invalidated:
             parts.append(f"(invalidated {', '.join(self.invalidated)})")
+        if self.changed_nothing:
+            parts.append("(changed nothing)")
         return " ".join(parts) + f"  [{self.seconds * 1000:.0f} ms]"
 
 
@@ -65,13 +70,41 @@ class RunResult:
 
 def _identity(ds: xr.Dataset, name: str) -> Any:
     """What identifies a variable's values without reading them, or None if unknowable."""
-    var = ds[name].variable
+    return _variable_identity(ds[name].variable)
+
+
+def _variable_identity(var: xr.Variable) -> Any:
     if var.chunks is not None:
         return ("dask", var.data.name)
     data = var._data
     if isinstance(data, np.ndarray):
         return ("numpy", data.__array_interface__["data"][0], data.shape, str(data.dtype))
     return None  # lazily loaded backend array: comparing would read the file
+
+
+def _same_data(a: xr.Variable, b: xr.Variable) -> bool:
+    if a._data is b._data:
+        return True
+    identity = _variable_identity(a)
+    return identity is not None and identity == _variable_identity(b)
+
+
+def _changed_nothing(before: xr.Dataset, after: xr.Dataset) -> bool:
+    """True if ``after`` is ``before`` in every way that can be seen without reading data."""
+    if after is before:
+        return True
+    if set(after.variables) != set(before.variables) or after.attrs != before.attrs:
+        return False
+    for name, var in before.variables.items():
+        new = after.variables[name]
+        if new.dims != var.dims or new.attrs != var.attrs or new.encoding != var.encoding:
+            return False
+        if name in before.xindexes:  # indexes live in memory; assign() rewraps them
+            if name not in after.xindexes or not before.xindexes[name].equals(after.xindexes[name]):
+                return False
+        elif not _same_data(var, new):
+            return False
+    return True
 
 
 def _watched(ds: xr.Dataset, contract: Contract) -> set[str]:
@@ -97,13 +130,13 @@ def _run_step(s: BoundStep, ds: xr.Dataset, contract: Contract) -> tuple[xr.Data
     except StepError as err:
         return ds, [Finding("step", s.step.name, str(err), s.label)]
     findings = []
-    if s.step.kind == "metadata":
+    if s.step.kind in ("metadata", "describe"):
         for name, identity in before.items():
             if identity is None or name not in out.data_vars:
                 continue
             if _identity(out, name) != identity:
                 findings.append(
-                    Finding("kind", name, "a metadata step changed the data values", s.label)
+                    Finding("kind", name, f"a {s.step.kind} step changed the data values", s.label)
                 )
     return out, findings
 
@@ -129,8 +162,10 @@ def run(pipeline: Pipeline, ds: xr.Dataset) -> RunResult:
         if findings:
             raise RunError(findings, tuple(record))
         start = time.perf_counter()
+        before = ds
         ds, findings = _run_step(s, ds, contract)
         seconds = time.perf_counter() - start
+        unchanged = not findings and _changed_nothing(before, ds)
         if findings:
             raise RunError(findings, tuple(record))
         after = run_checks(ds, contract, scope="output")
@@ -147,6 +182,7 @@ def run(pipeline: Pipeline, ds: xr.Dataset) -> RunResult:
                 tuple(sorted(after.passed - report.passed)),
                 tuple(sorted(s.step.invalidates & (report.passed - after.passed))),
                 seconds,
+                unchanged,
             )
         )
         for name in after.passed - report.passed:

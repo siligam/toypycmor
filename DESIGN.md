@@ -195,7 +195,10 @@ def linear_combination(ds, contract, params): ...
   in-place edit would change the step's input too. A test runs every case and compares the input before and after.
 - **`requires` / `provides` / `invalidates`**: names of checks. A time mean invalidates the time bounds; a regrid
   invalidates the spatial bounds. Steps break checks on purpose, so they say so.
-- **`kind`**: `metadata` steps must not change the data variable; `data` steps may, and must stay lazy.
+- **`kind`**: `metadata` steps must not change the data variable; `data` steps may, and must stay lazy;
+  `describe` steps must not change it either, and describe the final result (bounds, coordinates, attributes from
+  the table). The built-in `set_*` steps are `describe` steps. A step that runs after one can undo what it set, so
+  `validate()` gives *advice* for it (move it before the first describe step) without refusing the list.
 - Two steps may provide the same check. The user picks one in the list.
 - Steps never open files and never import Dask or Prefect. Auxiliary files (mesh, weights, areacella) are opened at
   the edge and handed in through the context.
@@ -241,7 +244,15 @@ The validated pipeline lists what it assumes of the input, so a forgotten step s
 (`variable_attrs_correct` assumed of raw XIOS output) before it shows up as a failed run.
 
 `diagnose()` goes further and opens the inputs: which input checks fail, and a dry run of the list (metadata steps
-really run, data steps only build the graph) to show where the real data differs from the declarations.
+really run, data steps only build the graph) to show where the real data differs from the declarations. The dry
+run also names steps the rule wrote that changed nothing on this input (same data objects, attributes and
+encodings; fragment steps are left out), and when it stops, it tries each later step once in front of the failing
+one and suggests the moves that make the run pass.
+
+Order and correctness: `validate()` accepts any list in which each step's `requires` hold, so a step that needs
+something it doesn't declare lets a wrong order through, and the run writes a different file without failing.
+`tests/test_order.py` runs a sample of the orders `validate()` accepts for each example rule and requires each to
+stop or give the same file. It found four missing declarations; when it fails, fix the declarations.
 
 ## Running
 
@@ -320,8 +331,8 @@ Dependencies point one way: `data` ← `contract` ← `checks` ← `steps` ← `
 ## Not in scope
 
 - Automatic step ordering. The first iteration worked the order out from the declarations; on the first real rule
-  it scheduled a units step that wasn't needed, because declarations don't show side effects. A helper may later
-  *suggest* a list; what runs is always the list the user wrote.
+  it scheduled a units step that wasn't needed, because declarations don't show side effects. Advice and the
+  moves `diagnose()` suggests are as far as it goes; what runs is always the list the user wrote.
 - Running independent steps in parallel and merging the results. Dask already makes the data work parallel.
 - More coverage (FESOM, unstructured grids, hybrid levels). That's pycmor's job; the `Grid` part leaves room.
 - CMIP6 tables and DRS. CMIP7 first.
