@@ -141,25 +141,9 @@ def test_run_file_mistakes(tmp_path):
     assert "identity.source: unknown key; did you mean 'source_id'?" in found
 
 
-def test_run_file_compute_table(tmp_path):
+def test_the_old_compute_table_is_refused(tmp_path):
+    """[compute] fed a memory estimate that is gone (no peak number, see toypycmor.memory)."""
     base = (EXAMPLES / "run.toml").read_text().split("\n[rules]")[0]
-    good = write(
-        tmp_path,
-        base + '\n[compute]\nmemory_budget = "8 GB"\nthreads = 4\nworkers = 8\n',
-        "run.toml",
-    )
-    run = load_run(good)
-    assert (run.memory_budget, run.threads, run.workers) == (8 * 10**9, 4, 8)
-    assert load_run(write(tmp_path, base, "plain.toml")).memory_budget is None
-    bad = write(
-        tmp_path,
-        base + '\n[compute]\nmemory_budget = "lots"\nthreads = 0\nworkers = 0\n',
-        "bad.toml",
-    )
     with pytest.raises(RuleError) as info:
-        load_run(bad)
-    assert info.value.problems == [
-        "compute.memory_budget: 'lots' is not a size like '8 GB'",
-        "compute.threads: must be at least 1, not 0",
-        "compute.workers: must be at least 1, not 0",
-    ]
+        load_run(write(tmp_path, base + "\n[compute]\nthreads = 4\n", "run.toml"))
+    assert info.value.problems == ["compute: unknown key; did you mean 'output'?"]

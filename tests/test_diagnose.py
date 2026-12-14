@@ -97,21 +97,18 @@ def test_a_step_the_rule_wrote_that_changed_nothing(xios_files):
     # 2t is already in K. set_time_midpoint changes nothing either, but it comes from the shared
     # fragment, which is meant to fit variables that don't need every step.
     assert found["run"].notes[0] == "3 convert_units changed nothing on this input; is it needed?"
-    assert found["run"].notes[1].startswith("memory: ")
+    assert found["run"].notes[1].startswith("chunks: ")
 
 
 @pytest.mark.usefixtures("awiesm3_steps")
-def test_the_memory_estimate_and_the_budget(xios_files):
+def test_the_chunk_hints(xios_files):
     xios_files("atm_remapped_1m_2t_1m", {"2t": "K"})
     tas = load_rule(EXAMPLES / "rules" / "tas.toml", FRAGMENTS)
-    found = diagnose(tas, config(xios_files, threads=2))
-    assert found.memory is not None and found.memory.threads == 2
-    assert found.memory.inputs_per_chunk == 1  # one file per year, one chunk per file
-    assert str(found.memory) in found["run"].notes
-    tight = diagnose(tas, config(xios_files, threads=2, memory_budget=1000))
-    assert tight.ok  # a warning, not a failure: the estimate can be high for reductions
-    assert tight["run"].notes[-1].startswith("warning: memory: ")
-    assert tight["run"].notes[-1].endswith("over the memory budget of 0.98 kiB")
+    found = diagnose(tas, config(xios_files))
+    assert found.chunks is not None
+    assert found.chunks.inputs_per_chunk == 1  # one file per year, one chunk per file
+    assert str(found.chunks) in found["run"].notes
+    assert not any(n.startswith("warning: ") for n in found["run"].notes)
 
 
 @pytest.mark.usefixtures("awiesm3_steps")

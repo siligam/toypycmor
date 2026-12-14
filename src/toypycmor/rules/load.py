@@ -57,11 +57,6 @@ A run file::
     [output]                    # optional here, required to run
     root = "cmorized"           # relative to the run file
     time_units = "days since 1850-01-01"  # optional
-
-    [compute]                   # optional: for diagnose's memory estimate
-    memory_budget = "8 GB"      # warn when the estimate is above it (per worker, with workers)
-    threads = 4                 # threads to assume (per worker); Dask's default when unset
-    workers = 8                 # distributed workers to assume; unset: one process
 """
 
 import difflib
@@ -70,8 +65,6 @@ import tomllib
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
-
-from dask.utils import parse_bytes
 
 from toypycmor.contract import (
     CompoundName,
@@ -435,7 +428,6 @@ def load_run(path: str | Path) -> RunConfig:
         time_units = output.get("time_units", str, required=False)
         output.finish()
         output_root = path.parent / root if root else None
-    memory_budget, threads, workers = _compute_table(top.table("compute", required=False))
     top.finish()
     if problems:
         raise RuleError(f"run file {path}", problems)
@@ -450,33 +442,7 @@ def load_run(path: str | Path) -> RunConfig:
         output_root=output_root,
         time_units=time_units or RunConfig.time_units,
         source=path,
-        memory_budget=memory_budget,
-        threads=threads,
-        workers=workers,
     )
-
-
-def _compute_table(table: _Table | None) -> tuple[int | None, int | None, int | None]:
-    """``[compute]``: ``memory_budget = "8 GB"``, ``threads = 4``, ``workers = 8``; optional."""
-    if table is None:
-        return None, None, None
-    text = table.get("memory_budget", str, required=False)
-    threads = table.get("threads", int, required=False)
-    workers = table.get("workers", int, required=False)
-    table.finish()
-    budget = None
-    if text is not None:
-        try:
-            budget = parse_bytes(text)
-        except ValueError:
-            table._problem("memory_budget", f"{text!r} is not a size like '8 GB'")
-    if threads is not None and threads < 1:
-        table._problem("threads", f"must be at least 1, not {threads}")
-        threads = None
-    if workers is not None and workers < 1:
-        table._problem("workers", f"must be at least 1, not {workers}")
-        workers = None
-    return budget, threads, workers
 
 
 def _input_table(

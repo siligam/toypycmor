@@ -1,35 +1,23 @@
-"""Memory estimate: an upper bound for the write's peak, read from the lazy graph before computing.
+"""Chunk hints: what the lazy graph says about the write's memory, without a peak number.
 
-Counted as Cubed counts a task (its user guide, "Memory"): a running task holds its input chunks
-up to four times over (read, decompressed, worked on, the result being written), plus its output
-chunk, plus what the Python process needs for itself. Dask budgets memory per thread (its default
-worker memory limit is the node's memory times the worker's share of threads), so per worker:
+For each chunk of the output variable, the Dask graph is followed back to the input chunks it is
+computed from. That gives facts that don't depend on threads, workers or scheduling, and the
+warnings that follow from them:
 
-    peak = tasks x (4 x the input chunks one output chunk needs + one output chunk)
-           + the worker process itself + inputs already in memory
+- every output chunk needs all of the input (a step subtracts the time mean, or rechunks along
+  time): Dask holds all of it at once, the classic way to run out of memory;
+- one input chunk feeds several output chunks ("fan-out"): on a distributed cluster several
+  workers may each copy it (yearly chunks of daily input for monthly means did that);
+- the output is not lazy: a step computed it, so all of it is in memory;
+- input that is not lazy stays in memory for the run;
+- input chunks above Dask's guidance of 1 GB.
 
-``tasks`` is the worker's threads, but no more than there are output chunks. For each output
-chunk the Dask graph is followed back to the input chunks it is computed from; output chunks that
-need the same input chunks share them, so the input part never counts more than all of the
-input, four times. An output a step already computed (not lazy) is all in memory.
-
-On a distributed cluster the bound is per worker; the active client gives the workers, their
-threads, their memory limit (the budget, unless ``[compute] memory_budget`` sets one) and the
-memory an idle worker already uses (the worker process itself). In one process the bound is on
-top of what the process uses already.
-
-An upper bound, not a prediction. On Levante (16 workers, 1 to 16 threads, monthly chunks of
-123 MiB, 2026-12-14) the measured peak was 0.58 of it with one thread and 0.10 with sixteen:
-Dask hands a worker only about as many input reads as it has threads, and those reads queue,
-so fewer chunks are held than threads would allow. It still never fell below the measured peak,
-so it is safe for saying "this won't fit".
-
-Nothing declares how a step touches the data; the graph shows it. An elementwise step keeps one
-input chunk per output chunk. A step that rechunks along time, or subtracts the time mean, makes
-every output chunk depend on every input chunk. When one input chunk feeds several output chunks
-("fan-out") on a cluster, workers computing them may each copy it; the bound counts each task's
-inputs, copies or not. The input edge avoids fan-out for the common case by chunking
-finer-than-output input by output period.
+There is deliberately no peak number. Measured on Levante (2026-12-14, 4 nodes, 1 to 16 threads
+per worker), one running task took 2.3 times its input chunk, but memory grew far slower than
+threads, because Dask hands a worker only about as many input reads as it has threads and the
+reads queue. A bound counted as Cubed counts a task (4 times the input chunk per thread) was
+never too low but 1.7 to 10 times too high, and warned about a 2 GiB worker limit the run fitted
+in easily. How many reads run at once is up to the scheduler and the file locks, not the graph.
 """
 
 from collections import Counter
@@ -38,22 +26,18 @@ from dataclasses import dataclass
 import numpy as np
 import xarray as xr
 from dask.core import get_dependencies
-from dask.system import CPU_COUNT
 from dask.typing import Key
 from dask.utils import format_bytes
 
-TASK_FACTOR = 4
-"""Copies of its input chunks a running task may hold: read, decompressed, worked on, written."""
+LARGE_CHUNK = 2**30
+"""Input chunks above this get a warning (Dask's guidance: 100 MB to 1 GB)."""
 
 
 @dataclass(frozen=True)
-class MemoryEstimate:
-    threads: int
-    peak_bytes: int
-    """The upper bound (module docstring)."""
+class ChunkHints:
     output_chunks: int
     output_chunk_bytes: int
-    """The largest output chunk."""
+    """The largest output chunk (all of the output if it isn't lazy)."""
     input_chunks: int
     """Input chunks in all, over every Dask-backed input variable."""
     input_chunk_bytes: int
@@ -62,104 +46,65 @@ class MemoryEstimate:
     """Input chunks the worst output chunk is computed from."""
     input_bytes_per_chunk: int
     """Their size together."""
+    needed_input_chunks: int = 0
+    """Input chunks the output depends on at all (other input variables may add more)."""
+    all_input_bytes: int = 0
+    """Those chunks together."""
     resident_bytes: int = 0
     """Inputs that are not Dask-backed: already in memory."""
-    budget_bytes: int | None = None
     computed: bool = False
     """The output isn't lazy any more: a step computed it, and all of it is in memory."""
-    workers: int | None = None
-    """Distributed workers; the estimate is then per worker. ``None``: one process."""
     fan_out: int = 1
     """The most output chunks that need one input chunk."""
-    reserved_bytes: int = 0
-    """The worker process itself (an idle worker's memory); 0 in one process."""
-    budget_source: str = "memory budget"
-    """What the budget is: ``[compute] memory_budget`` or the workers' memory limit."""
 
     @property
-    def over_budget(self) -> bool:
-        return self.budget_bytes is not None and self.peak_bytes > self.budget_bytes
+    def needs_all_input(self) -> bool:
+        return self.needed_input_chunks > 1 and self.inputs_per_chunk == self.needed_input_chunks
+
+    @property
+    def warnings(self) -> tuple[str, ...]:
+        found = []
+        if self.computed:
+            found.append(
+                f"the output is not lazy: a step computed it, so all of it "
+                f"({format_bytes(self.output_chunk_bytes)}) is in memory"
+            )
+        elif self.needs_all_input:
+            found.append(
+                f"every output chunk needs all {self.needed_input_chunks} input chunks it depends "
+                "on: Dask holds all "
+                f"of the input ({format_bytes(self.all_input_bytes)}) at once"
+            )
+        elif self.fan_out > 1:
+            found.append(
+                f"one input chunk feeds up to {self.fan_out} output chunks: on a distributed "
+                "cluster several workers may each copy it"
+            )
+        if self.resident_bytes:
+            found.append(
+                f"{format_bytes(self.resident_bytes)} of input is not lazy and stays in memory "
+                "for the run"
+            )
+        if self.input_chunk_bytes > LARGE_CHUNK:
+            found.append(
+                f"input chunks up to {format_bytes(self.input_chunk_bytes)}, above Dask's "
+                "guidance of 1 GB per chunk"
+            )
+        return tuple(found)
 
     def __str__(self) -> str:
         if self.computed:
-            text = (
-                f"memory: about {format_bytes(self.peak_bytes)} at peak; the output "
-                f"({format_bytes(self.output_chunk_bytes)}) is not lazy: a step computed it, "
-                "so all of it is in memory"
-            )
-            return text + self._budget_text()
-        if self.inputs_per_chunk == self.input_chunks and self.input_chunks > 1:
-            needs = f"all {self.input_chunks} input chunks"
+            return f"chunks: the output ({format_bytes(self.output_chunk_bytes)}) is in memory"
+        if self.needs_all_input:
+            needs = f"all {self.needed_input_chunks} input chunks"
         else:
             needs = f"{self.inputs_per_chunk} input chunk{'s' * (self.inputs_per_chunk != 1)}"
-        threads = f"{self.threads} thread{'s' * (self.threads != 1)}"
-        where = (
-            f"per worker ({self.workers} workers, {threads} each)"
-            if self.workers
-            else f"with {threads}"
+        return (
+            f"chunks: each of {self.output_chunks} output chunks "
+            f"(up to {format_bytes(self.output_chunk_bytes)}) needs {needs} "
+            f"({format_bytes(self.input_bytes_per_chunk)}); input chunks up to "
+            f"{format_bytes(self.input_chunk_bytes)}"
         )
-        text = (
-            f"memory: up to {format_bytes(self.peak_bytes)} at peak {where}; each of "
-            f"{self.output_chunks} output chunks (up to {format_bytes(self.output_chunk_bytes)}) "
-            f"needs {needs} ({format_bytes(self.input_bytes_per_chunk)}), counted "
-            f"{TASK_FACTOR} times for reading, decoding and computing"
-        )
-        if self.reserved_bytes:
-            text += f", plus {format_bytes(self.reserved_bytes)} for the worker itself"
-        if self.resident_bytes:
-            text += f", plus {format_bytes(self.resident_bytes)} of input already in memory"
-        if self.fan_out > 1 and self.inputs_per_chunk < self.input_chunks:
-            text += (
-                f"; one input chunk feeds up to {self.fan_out} output chunks, which several "
-                "workers of a distributed cluster may each copy"
-            )
-        return text + self._budget_text()
-
-    def _budget_text(self) -> str:
-        if not self.over_budget:
-            return ""
-        assert self.budget_bytes is not None
-        return f"; over the {self.budget_source} of {format_bytes(self.budget_bytes)}"
-
-
-def default_threads() -> int:
-    """What Dask's threaded scheduler uses: ``num_workers`` from its config, else the CPU count."""
-    import dask
-
-    return int(dask.config.get("num_workers", None) or CPU_COUNT)
-
-
-@dataclass(frozen=True)
-class Cluster:
-    workers: int
-    threads: int
-    """Of the largest worker."""
-    memory_limit: int | None
-    """The smallest worker memory limit; ``None`` if a worker has none."""
-    reserved_bytes: int
-    """The smallest memory an idle worker uses now: the worker process itself."""
-
-
-def current_cluster() -> Cluster | None:
-    """The active distributed client's workers, if there is one."""
-    try:
-        from distributed import get_client
-    except ImportError:
-        return None
-    try:
-        client = get_client()
-    except ValueError:  # no client
-        return None
-    workers = client.scheduler_info(n_workers=-1)["workers"].values()
-    if not workers:
-        return None
-    limits = [int(w.get("memory_limit") or 0) for w in workers]
-    return Cluster(
-        workers=len(workers),
-        threads=max(w["nthreads"] for w in workers),
-        memory_limit=min(limits) or None,  # 0: a worker without a limit
-        reserved_bytes=min(int(w.get("metrics", {}).get("memory", 0)) for w in workers),
-    )
 
 
 def _chunk_bytes(shape: tuple[int, ...], itemsize: int) -> int:
@@ -176,31 +121,12 @@ def _chunk_keys(array) -> dict[Key, int]:
     return sizes
 
 
-def estimate(
-    inputs: xr.Dataset,
-    result: xr.Dataset,
-    name: str,
-    *,
-    threads: int | None = None,
-    workers: int | None = None,
-    budget_bytes: int | None = None,
-    reserved_bytes: int = 0,
-) -> MemoryEstimate | None:
-    """The estimate for writing ``result[name]``, computed from ``inputs``; ``None`` without it.
+def chunk_hints(inputs: xr.Dataset, result: xr.Dataset, name: str) -> ChunkHints | None:
+    """The hints for writing ``result[name]``, computed from ``inputs``; ``None`` without it.
 
     ``inputs`` is the dataset the steps started from, ``result`` what they returned. Only the
-    graph and the chunk shapes are read. ``workers`` makes it per worker, with ``threads`` per
-    worker. Without either, an active distributed client sets both, and, unless given, the
-    budget (the workers' memory limit) and ``reserved_bytes`` (an idle worker's memory).
-    Without a client: Dask's thread count, nothing reserved.
+    graph and the chunk shapes are read; nothing is computed.
     """
-    budget_source = "memory budget"
-    if threads is None and workers is None and (cluster := current_cluster()) is not None:
-        workers, threads = cluster.workers, cluster.threads
-        reserved_bytes = reserved_bytes or cluster.reserved_bytes
-        if budget_bytes is None and cluster.memory_limit is not None:
-            budget_bytes, budget_source = cluster.memory_limit, "worker memory limit"
-    threads = threads or default_threads()
     if name not in result:
         return None
     input_sizes: dict[Key, int] = {}
@@ -210,28 +136,21 @@ def estimate(
             resident += var.nbytes
         else:
             input_sizes.update(_chunk_keys(var.data))
+    largest_input = max(input_sizes.values(), default=0)
 
     if result[name].chunks is None:
-        size = result[name].nbytes
-        return MemoryEstimate(
-            threads=threads,
-            peak_bytes=size + resident + reserved_bytes,
+        return ChunkHints(
             output_chunks=1,
-            output_chunk_bytes=size,
+            output_chunk_bytes=result[name].nbytes,
             input_chunks=len(input_sizes),
-            input_chunk_bytes=max(input_sizes.values(), default=0),
+            input_chunk_bytes=largest_input,
             inputs_per_chunk=0,
             input_bytes_per_chunk=0,
             resident_bytes=resident,
-            budget_bytes=budget_bytes,
             computed=True,
-            workers=workers,
-            reserved_bytes=reserved_bytes,
-            budget_source=budget_source,
         )
     output = result[name].data
     graph = dict(output.__dask_graph__())
-
     reached: dict[Key, frozenset] = {}
 
     def inputs_of(key: Key) -> frozenset:
@@ -247,31 +166,19 @@ def estimate(
 
     output_sizes = _chunk_keys(output)
     needs = {key: inputs_of(key) for key in sorted(output_sizes, key=str)}
-    groups = set(needs.values())
-    worst = max(groups, key=lambda g: (sum(input_sizes[k] for k in g), sorted(map(str, g))))
-    worst_bytes = sum(input_sizes[k] for k in worst)
-    all_needed = frozenset().union(*groups)
-    all_bytes = sum(input_sizes[k] for k in all_needed)
-    fan_out = max(Counter(k for g in needs.values() for k in g).values(), default=1)
-    tasks = min(threads, len(output_sizes))
-    # Tasks that need the same input chunks share them, in one worker at least.
-    input_part = TASK_FACTOR * min(min(tasks, len(groups)) * worst_bytes, all_bytes)
-    largest_output = max(output_sizes.values())
-    output_part = tasks * largest_output
-
-    return MemoryEstimate(
-        threads=threads,
-        peak_bytes=input_part + output_part + resident + reserved_bytes,
+    worst = max(
+        set(needs.values()), key=lambda g: (sum(input_sizes[k] for k in g), sorted(map(str, g)))
+    )
+    all_needed = frozenset().union(*needs.values())
+    return ChunkHints(
         output_chunks=len(output_sizes),
-        output_chunk_bytes=largest_output,
+        output_chunk_bytes=max(output_sizes.values()),
         input_chunks=len(input_sizes),
-        input_chunk_bytes=max(input_sizes.values(), default=0),
+        input_chunk_bytes=largest_input,
         inputs_per_chunk=len(worst),
-        input_bytes_per_chunk=worst_bytes,
+        input_bytes_per_chunk=sum(input_sizes[k] for k in worst),
+        needed_input_chunks=len(all_needed),
+        all_input_bytes=sum(input_sizes[k] for k in all_needed),
         resident_bytes=resident,
-        budget_bytes=budget_bytes,
-        workers=workers,
-        fan_out=fan_out,
-        reserved_bytes=reserved_bytes,
-        budget_source=budget_source,
+        fan_out=max(Counter(k for g in needs.values() for k in g).values(), default=1),
     )

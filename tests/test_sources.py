@@ -5,7 +5,7 @@ import pytest
 import xarray as xr
 
 from toypycmor.checks import Status, run_checks
-from toypycmor.memory import estimate
+from toypycmor.memory import chunk_hints
 from toypycmor.sources import (
     InputError,
     gaps_and_duplicates,
@@ -66,8 +66,9 @@ def test_input_finer_than_the_output_is_chunked_by_output_period(xios_files):
     time = ds["2t"].chunks[0]
     assert time[:3] == (31, 29, 31) and len(time) == 24 and sum(time) == 731
     monthly = ds.resample(time_counter="MS").mean()
-    found = estimate(ds, monthly, "2t", threads=1)
+    found = chunk_hints(ds, monthly, "2t")
     assert found is not None and (found.inputs_per_chunk, found.fan_out) == (1, 1)
+    assert found.warnings == ()
     assert period_chunks(ds["time_counter"].values[:60], "mon") == (31, 29)
 
 
