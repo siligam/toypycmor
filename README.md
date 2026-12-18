@@ -1,5 +1,7 @@
 # toypycmor
 
+[![CI](https://github.com/siligam/toypycmor/actions/workflows/ci.yml/badge.svg)](https://github.com/siligam/toypycmor/actions/workflows/ci.yml)
+
 A small prototype of an architecture for CMORization. It is a side project to try one idea:
 treat CMORization as "make this dataset meet a contract" instead of "run this list of steps".
 
