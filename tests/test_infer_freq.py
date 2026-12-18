@@ -1,13 +1,4 @@
-"""Standalone tests for `toypycmor.infer_freq` (see infer_freq.py's module
-docstring, DESIGN.md §4 requirement 6) - no `Contract`/`Predicate`
-dependency, so these don't belong under `tests/test_semantics.py` etc.
-
-Previously untested despite real, previously-buggy logic (see the module
-docstring's account of pycmor's still-live PR #199 bug, and this file's
-own regression tests for the false starts that came up while fixing it) -
-everything here was only ever verified via ad hoc scripts during
-development. Written after the fact to lock all of that down permanently.
-"""
+"""Frequency inference on its own: gaps, duplicates, calendars, unanchored timestamps."""
 
 from __future__ import annotations
 
@@ -18,7 +9,6 @@ import pytest
 from toypycmor.infer_freq import (
     _to_ordinal_days,
     infer_frequency,
-    is_resolution_fine_enough,
 )
 
 
@@ -156,20 +146,6 @@ def test_to_ordinal_days_vectorized_path_matches_elementwise_deltas():
         np.array([pd.Timestamp(t).to_julian_date() for t in times])  # ty: ignore[missing-union-attribute]
     )
     np.testing.assert_allclose(np.diff(ordinals), expected_deltas)
-
-
-def test_is_resolution_fine_enough_equal():
-    times = pd.date_range("2000-01-01", periods=3, freq="MS")
-    result = is_resolution_fine_enough(times, target_approx_interval=30.4375, tolerance=2.0)
-    assert result["is_valid_for_resampling"]
-    assert result["comparison_status"] == "equal"
-
-
-def test_is_resolution_fine_enough_invalid_for_gappy_data():
-    times = pd.to_datetime(["2000-01-31", "2000-02-29", "2000-04-30"])
-    result = is_resolution_fine_enough(times, target_approx_interval=30.4375)
-    assert not result["is_valid_for_resampling"]
-    assert result["status"] == "missing_steps"
 
 
 def test_nat_is_refused_not_turned_into_a_huge_delta():

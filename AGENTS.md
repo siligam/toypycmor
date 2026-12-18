@@ -14,7 +14,7 @@ uv run pytest tests/test_steps.py -k deaccumulate
 uv run pre-commit run --all-files              # ruff check, ruff format --check, ty (notebook included)
 ```
 
-There is no CI. Run `uv run pre-commit install` once per clone and NEVER commit with `--no-verify`.
+CI (`.github/workflows/ci.yml`) runs the same checks and the tests. Run `uv run pre-commit install` once per clone and NEVER commit with `--no-verify`.
 
 ## Code
 
