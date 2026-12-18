@@ -286,3 +286,9 @@ def test_without_select_all_rules_run(tmp_path):
 def test_select_names_must_exist(tmp_path):
     with pytest.raises(RuleError, match="select: no rule 'tass'; did you mean 'tas'"):
         load_run(write_run(tmp_path, select=["tass"]))
+
+
+def test_a_rule_grid_written_as_text_is_reported_not_a_crash(tmp_path):
+    text = GOOD.replace("    inputs:", "    grid: g271\n    inputs:", 1)
+    found, _ = problems(write(tmp_path, text))
+    assert found == ["rules.tas.grid: expected a mapping, got str 'g271'"]

@@ -23,10 +23,10 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from toypycmor import schema
 from toypycmor.checks import CHECKS, Finding
 from toypycmor.contract import Contract
 from toypycmor.rules.model import Rule, StepCall
-from toypycmor.steps.params import parse_params
 from toypycmor.steps.registry import Step, resolve_step
 
 
@@ -91,7 +91,7 @@ def _bind(call: StepCall, contract: Contract, findings: list[Finding]) -> BoundS
         problems += [f"{key}: {found.name} takes no parameters" for key in call.params]
         params = None
     else:
-        params = parse_params(found.params, call.params, "", problems)
+        params = schema.parse(found.params, call.params, "", problems)
         check_params = getattr(params, "problems", None)
         if params is not None and check_params is not None:
             problems += check_params(contract)

@@ -63,6 +63,9 @@ One rule makes one output variable, from one or more named inputs. Rules are YAM
 A file is checked field by field when it's loaded: unknown keys are errors (with "did you mean"), and every
 problem of a file is reported at once, naming the file, the rule and the field
 (`rules.rsut.inputs.tisr.unit: unknown key; did you mean 'units'?`). The examples are in `examples/awiesm3/`.
+The plain sections (identity, model, input, output, grid, processing) and step parameters are frozen dataclasses
+read by one reader, `toypycmor.schema`, so both report mistakes the same way; inputs, steps and fragments have
+their own short spellings and are read by the loader.
 
 ```yaml
 rules:
@@ -357,8 +360,9 @@ record that can re-run a rule, a runner for many rules, model plugins as install
 src/toypycmor/
   contract/      compound name, parts, variable entry, build_contract
   checks/        CheckResult, Finding, roles, registry; input, output and file checks
-  steps/         @step, parameters, built-in steps
+  steps/         @step, built-in steps
   rules/         rule set and run files (YAML): strict reader, format and loader
+  schema.py      YAML values into frozen dataclasses, every problem with its field path
   pipeline.py    validation of a step list, before any data is read
   run.py         per-step checking, history
   sources.py     input edge: find, open, merge, gap check
@@ -379,7 +383,8 @@ docs/            tutorial
 ```
 
 Dependencies point one way: `data` ← `contract` ← `checks` ← `steps` ← `pipeline` ← `run` ← `cmorize`, `diagnose` ←
-`cli`. `rules`, `sources`, `write` and `cv` sit beside that line: they use `contract`, `checks` and the helpers, never
+`cli`. `schema` imports nothing from toypycmor; `steps` (through `pipeline`) and `rules` use it. `rules`, `sources`,
+`write` and `cv` sit beside that line: they use `contract`, `checks` and the helpers, never
 `steps`, `pipeline` or `run`.
 
 ## Not in scope

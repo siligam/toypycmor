@@ -53,13 +53,15 @@ input file names, shared step lists ("fragments") and the rules::
 
 import difflib
 import re
-from collections.abc import Iterable
+from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
 import yaml
 
+from toypycmor import schema
 from toypycmor.contract import (
     CompoundName,
     CompoundNameError,
@@ -74,6 +76,8 @@ from toypycmor.contract import (
 )
 from toypycmor.rules.model import Fragments, Rule, RuleSet, RunConfig, StepCall
 from toypycmor.rules.yamlio import read_yaml
+from toypycmor.schema import path as _path
+from toypycmor.schema import problem as _problem
 from toypycmor.units import UnitsError, duration_seconds
 
 _STEP_NAME = re.compile(r"[A-Za-z_]\w*|[A-Za-z_][\w.]*:[A-Za-z_]\w*")
@@ -89,56 +93,73 @@ class RuleError(ValueError):
         super().__init__(what + ":\n" + "\n".join(f"  {p}" for p in self.problems))
 
 
-class _Table:
-    """Reads one mapping, recording problems instead of raising."""
+# --- the shape of the files ---------------------------------------------------------------
+# Sections that are plain fields are read by ``toypycmor.schema``; ``Any`` marks the parts read
+# here (inputs, steps, fragments, rules), whose spelling is their own.
 
-    def __init__(self, data: Any, where: str, problems: list[str]) -> None:
-        self.where = where
-        self.problems = problems
-        self.used: set[str] = set()
-        if isinstance(data, dict):
-            self.data: dict[str, Any] = data
-        else:
-            self.data = {}
-            self._problem("", f"expected a mapping, got {type(data).__name__}")
 
-    def _path(self, key: str) -> str:
-        return f"{self.where}.{key}" if self.where and key else self.where or key
+@dataclass(frozen=True)
+class _RuleSetFile:
+    grid: Any = None
+    input_pattern: str | None = None
+    fragments: Any = None
+    rules: Any = None
 
-    def _problem(self, key: str, message: str) -> None:
-        self.problems.append(f"{self._path(key) or '(top level)'}: {message}")
 
-    def get(self, key: str, kind: type | tuple[type, ...], *, required: bool) -> Any:
-        self.used.add(key)
-        if key not in self.data:
-            if required:
-                self._problem(key, "missing")
-            return None
-        value = self.data[key]
-        kinds = kind if isinstance(kind, tuple) else (kind,)
-        # A whole number is fine where a float is expected; booleans are not numbers here.
-        if float in kinds and isinstance(value, int) and not isinstance(value, bool):
-            value = float(value)
-        if not isinstance(value, kinds) or (isinstance(value, bool) and bool not in kinds):
-            names = " or ".join(k.__name__ for k in kinds)
-            hint = ""
-            if str in kinds and isinstance(value, (bool, int, float)):
-                hint = " (YAML read it as a number or boolean; put it in quotes to keep it text)"
-            self._problem(key, f"expected {names}, got {type(value).__name__} {value!r}{hint}")
-            return None
-        return value
+@dataclass(frozen=True)
+class _ModelSection:
+    accumulation_period: str | None = None
+    finished_config: str | None = None
 
-    def table(self, key: str, *, required: bool) -> _Table | None:
-        value = self.get(key, dict, required=required)
-        return None if value is None else _Table(value, self._path(key), self.problems)
 
-    def finish(self, extra_allowed: Iterable[str] = ()) -> None:
-        allowed = self.used | set(extra_allowed)
-        for key in self.data:
-            if key not in allowed:
-                close = difflib.get_close_matches(str(key), sorted(map(str, allowed)), n=1)
-                hint = f"; did you mean {close[0]!r}?" if close else ""
-                self._problem(str(key), f"unknown key{hint}")
+@dataclass(frozen=True)
+class _InputSection:
+    directory: str
+    years: tuple[int, ...] | None = None
+    units: str | None = None
+
+
+@dataclass(frozen=True)
+class _OutputSection:
+    root: str
+    time_units: str | None = None
+
+
+@dataclass(frozen=True)
+class _RunFile:
+    identity: OutputIdentity
+    model: _ModelSection | None = None
+    input: _InputSection | None = None
+    output: _OutputSection | None = None
+    rule_set: str | None = None
+    select: tuple[str, ...] | None = None
+    grid: Any = None  # the rule set's keys, when it is written inline
+    input_pattern: str | None = None
+    fragments: Any = None
+    rules: Any = None
+
+
+@dataclass(frozen=True)
+class _RuleEntry:
+    compound_name: str
+    inputs: Any
+    steps: Any
+    grid: Any = None
+    processing: Processing | None = None
+
+
+@dataclass(frozen=True)
+class _GridSection:
+    label: str
+    type: str = "regular"
+    description: str = ""
+
+
+@dataclass(frozen=True)
+class _InputEntry:
+    units: str | None = None
+    pattern: str | None = None
+    variable: str | None = None
 
 
 def _read(path: Path, what: str) -> dict[str, Any]:
@@ -155,6 +176,9 @@ def _read(path: Path, what: str) -> dict[str, Any]:
     return data
 
 
+# --- rules ------------------------------------------------------------------------------------
+
+
 def _inputs(value: Any, where: str, problems: list[str], template: str | None) -> InputSpec | None:
     """``{tisr: J m-2, tsr: {units: J m-2, pattern: ...}}``, or just a list of names."""
     if isinstance(value, list):
@@ -162,66 +186,104 @@ def _inputs(value: Any, where: str, problems: list[str], template: str | None) -
             problems.append(f"{where}: a list of inputs holds names (text)")
             return None
         value = dict.fromkeys(value)
-    table = _Table(value, where, problems)
+    if not isinstance(value, Mapping):
+        _problem(problems, where, f"expected a mapping, got {type(value).__name__} {value!r}")
+        return None
+    before = len(problems)
     items = []
-    for name, spec in table.data.items():
+    for name, spec in value.items():
+        here = _path(where, name)
         if not isinstance(name, str):
-            table._problem(str(name), f"input names are text; quote {name!r}")
+            _problem(problems, here, f"input names are text; quote {name!r}")
             continue
-        variable = units = pattern = None
+        entry = _InputEntry()
         if isinstance(spec, str):
-            units = spec
-        elif isinstance(spec, dict):
-            sub = _Table(spec, table._path(name), problems)
-            variable = sub.get("variable", str, required=False)
-            units = sub.get("units", str, required=False)
-            pattern = sub.get("pattern", str, required=False)
-            sub.finish()
+            entry = _InputEntry(units=spec)
+        elif isinstance(spec, Mapping):
+            entry = schema.parse(_InputEntry, spec, here, problems) or entry
         elif spec is not None:
             hint = " (put it in quotes to keep it text)" if isinstance(spec, (int, float)) else ""
-            table._problem(
-                name,
-                f"expected units (text) or a mapping of units, pattern, variable; "
+            _problem(
+                problems,
+                here,
+                "expected units (text) or a mapping of units, pattern, variable; "
                 f"got {spec!r}{hint}",
             )
             continue
+        pattern = entry.pattern
         if pattern is None and template is not None:
-            pattern = template.replace("{variable}", re.escape(variable or name))
+            pattern = template.replace("{variable}", re.escape(entry.variable or name))
         if pattern is not None:
             try:
                 re.compile(pattern)
             except re.error as err:
-                table._problem(name, f"pattern is not a valid regular expression: {err}")
-        items.append(Input(name, variable or "", units, pattern))
-    if not items and not problems:
-        table._problem("", "a rule needs at least one input")
+                _problem(problems, here, f"pattern is not a valid regular expression: {err}")
+        items.append(Input(name, entry.variable or "", entry.units, pattern))
+    if not items and len(problems) == before:
+        _problem(problems, where, "a rule needs at least one input")
     return InputSpec(items) if items else None
 
 
-def _grid(table: _Table | None) -> Grid | None:
-    if table is None:
+def _grid(default: Mapping | None, own: Any, where: str, problems: list[str]) -> Grid | None:
+    """The rule's grid: the rule set's, with the rule's own keys on top."""
+    if own is not None and not isinstance(own, Mapping):
+        _problem(problems, where, f"expected a mapping, got {type(own).__name__} {own!r}")
         return None
-    label = table.get("label", str, required=True)
-    kind = table.get("type", str, required=False) or "regular"
-    description = table.get("description", str, required=False) or ""
-    table.finish()
-    if kind != "regular":
-        table._problem("type", f"{kind!r} is not supported yet; only 'regular'")
+    merged = {**(default or {}), **(own or {})}
+    if not merged:
+        _problem(
+            problems, where, "missing (set it on the rule, or once at the top of the rule set)"
+        )
         return None
-    return Grid(label=label, description=description) if label else None
+    section = schema.parse(_GridSection, merged, where, problems)
+    if section is None:
+        return None
+    if section.type != "regular":
+        _problem(
+            problems, _path(where, "type"), f"{section.type!r} is not supported yet; only 'regular'"
+        )
+        return None
+    return Grid(label=section.label, description=section.description)
 
 
-def _processing(table: _Table | None) -> Processing:
-    if table is None:
-        return Processing()
-    tolerance = table.get("frequency_tolerance", float, required=False)
-    dtype = table.get("output_dtype", str, required=False)
-    table.finish()
-    defaults = Processing()
-    return Processing(
-        frequency_tolerance=defaults.frequency_tolerance if tolerance is None else tolerance,
-        output_dtype=dtype,
-    )
+def _variable(text: str | None, where: str, problems: list[str]) -> VariableSpec | None:
+    if text is None:
+        return None
+    try:
+        return VariableSpec.from_tables(CompoundName.parse(text))
+    except (CompoundNameError, TableError) as err:
+        _problem(problems, where, str(err))
+        return None
+
+
+def _rule(
+    name: str,
+    value: Any,
+    where: str,
+    problems: list[str],
+    fragments: Fragments,
+    default_grid: Mapping | None,
+    template: str | None,
+    source: Path,
+) -> Rule | None:
+    found = schema.fields(_RuleEntry, value, where, problems)
+    if found is None:
+        return None
+    variable = _variable(found.get("compound_name"), _path(where, "compound_name"), problems)
+    inputs = None
+    if "inputs" in found:
+        inputs = _inputs(found["inputs"], _path(where, "inputs"), problems, template)
+    grid = _grid(default_grid, found.get("grid"), _path(where, "grid"), problems)
+    steps: tuple[StepCall, ...] = ()
+    if "steps" in found:
+        steps = _steps(found["steps"], _path(where, "steps"), fragments, problems)
+    if variable is None or inputs is None or grid is None:
+        return None
+    processing = found.get("processing") or Processing()
+    return Rule(name, variable, inputs, grid, processing, steps, source=source)
+
+
+# --- steps and fragments ------------------------------------------------------------------
 
 
 def _step_name(name: Any, where: str, problems: list[str]) -> bool:
@@ -312,92 +374,44 @@ def _use(
     ]
 
 
-def _fragments(table: _Table, source: Path) -> Fragments:
+def _fragments(value: Any, source: Path, problems: list[str]) -> Fragments:
     """``fragments: {finish: [set_time_bounds, ...]}``: steps only, no ``use`` inside."""
-    section = table.table("fragments", required=False)
     lists: dict[str, tuple[StepCall, ...]] = {}
-    if section is not None:
-        for name, value in section.data.items():
-            section.used.add(name)
-            lists[str(name)] = _steps(
-                value, section._path(str(name)), Fragments({}), table.problems, in_fragment=True
-            )
+    if value is not None and not isinstance(value, Mapping):
+        _problem(problems, "fragments", f"expected a mapping, got {type(value).__name__} {value!r}")
+    elif value is not None:
+        for name, steps in value.items():
+            where = _path("fragments", name)
+            lists[str(name)] = _steps(steps, where, Fragments({}), problems, in_fragment=True)
     return Fragments(MappingProxyType(lists), source=source)
 
 
-def _variable(rule: _Table) -> VariableSpec | None:
-    text = rule.get("compound_name", str, required=True)
-    if text is None:
-        return None
-    try:
-        return VariableSpec.from_tables(CompoundName.parse(text))
-    except (CompoundNameError, TableError) as err:
-        rule._problem("compound_name", str(err))
-        return None
+# --- rule sets and run files --------------------------------------------------------------
 
 
-def _rule(
-    name: str,
-    table: _Table,
-    fragments: Fragments,
-    default_grid: dict[str, Any] | None,
-    template: str | None,
-    source: Path,
-) -> Rule | None:
-    problems = table.problems
-    variable = _variable(table)
-    table.used.add("inputs")
-    if "inputs" in table.data:
-        inputs = _inputs(table.data["inputs"], table._path("inputs"), problems, template)
-    else:
-        table._problem("inputs", "missing")
-        inputs = None
-    grid_data = {**(default_grid or {}), **(table.data.get("grid") or {})}
-    table.used.add("grid")
-    if not grid_data:
-        table._problem("grid", "missing (set it on the rule, or once at the top of the rule set)")
-        grid = None
-    else:
-        grid = _grid(_Table(grid_data, table._path("grid"), problems))
-    processing = _processing(table.table("processing", required=False))
-    table.used.add("steps")
-    if "steps" in table.data:
-        steps = _steps(table.data["steps"], table._path("steps"), fragments, problems)
-    else:
-        table._problem("steps", "missing")
-        steps = ()
-    table.finish()
-    if variable is None or inputs is None or grid is None:
-        return None
-    return Rule(name, variable, inputs, grid, processing, steps, source=source)
-
-
-def _rule_set(top: _Table, source: Path) -> RuleSet:
-    """The ``grid``, ``input_pattern``, ``fragments`` and ``rules`` keys of ``top``."""
-    problems = top.problems
-    template = top.get("input_pattern", str, required=False)
+def _rule_set(found: dict[str, Any], source: Path, problems: list[str]) -> RuleSet:
+    """The ``grid``, ``input_pattern``, ``fragments`` and ``rules`` of a file, read."""
+    template = found.get("input_pattern")
     if template is not None and "{variable}" not in template:
-        top._problem("input_pattern", "must contain {variable}, where each input's name goes")
+        _problem(problems, "input_pattern", "must contain {variable}, where each input's name goes")
         template = None
-    grid_table = top.table("grid", required=False)
-    default_grid = None if grid_table is None else dict(grid_table.data)
-    fragments = _fragments(top, source)
-    rules_table = top.table("rules", required=False)
+    default_grid = found.get("grid")
+    if default_grid is not None and not isinstance(default_grid, Mapping):
+        got = f"{type(default_grid).__name__} {default_grid!r}"
+        _problem(problems, "grid", f"expected a mapping, got {got}")
+        default_grid = None
+    fragments = _fragments(found.get("fragments"), source, problems)
     rules: dict[str, Rule] = {}
-    if rules_table is not None:
-        for key, value in rules_table.data.items():
-            rules_table.used.add(key)
+    value = found.get("rules")
+    if value is not None and not isinstance(value, Mapping):
+        _problem(problems, "rules", f"expected a mapping, got {type(value).__name__} {value!r}")
+    elif value is not None:
+        for key, entry in value.items():
+            where = _path("rules", key)
             if not isinstance(key, str):
-                rules_table._problem(str(key), f"rule names are text; quote {key!r}")
+                _problem(problems, where, f"rule names are text; quote {key!r}")
                 continue
-            rule = _rule(
-                key,
-                _Table(value, rules_table._path(key), problems),
-                fragments,
-                default_grid,
-                template,
-                source,
-            )
+            rule = _rule(key, entry, where, problems, fragments, default_grid, template, source)
             if rule is not None:
                 rules[key] = rule
     return RuleSet(MappingProxyType(rules), fragments, source)
@@ -408,9 +422,8 @@ def load_rule_set(path: str | Path) -> RuleSet:
     path = Path(path)
     what = f"rule set {path}"
     problems: list[str] = []
-    top = _Table(_read(path, what), "", problems)
-    rule_set = _rule_set(top, path)
-    top.finish()
+    found = schema.fields(_RuleSetFile, _read(path, what), "", problems) or {}
+    rule_set = _rule_set(found, path, problems)
     if problems:
         raise RuleError(what, problems)
     return rule_set
@@ -432,62 +445,57 @@ def _is_run_file(path: Path) -> bool:
         return False
 
 
-_IDENTITY_FIELDS = ("activity_id", "institution_id", "source_id", "experiment_id", "variant_label")
+def _model(section: _ModelSection | None, base: Path, problems: list[str]) -> ModelSetup:
+    if section is None:
+        return ModelSetup()
+    if section.accumulation_period is not None:
+        try:
+            duration_seconds(section.accumulation_period)
+        except UnitsError as err:
+            _problem(problems, "model.accumulation_period", str(err))
+    config = None
+    if section.finished_config is not None:
+        config = base / section.finished_config
+        if not config.is_file():
+            _problem(problems, "model.finished_config", f"no file {config}")
+    return ModelSetup(accumulation_period=section.accumulation_period, finished_config=config)
+
+
+def _years(years: tuple[int, ...] | None, problems: list[str]) -> tuple[int, int] | None:
+    if years is None:
+        return None
+    if len(years) != 2:
+        _problem(
+            problems, "input.years", f"expected [first, last] as two integers, got {list(years)}"
+        )
+        return None
+    if years[0] > years[1]:
+        _problem(problems, "input.years", f"first year {years[0]} is after last year {years[1]}")
+        return None
+    return years[0], years[1]
 
 
 def load_run(path: str | Path) -> RunConfig:
     """Load a run file: what all rules of a run share, and the rules themselves."""
     path = Path(path)
     problems: list[str] = []
-    top = _Table(_read(path, f"run file {path}"), "", problems)
-    table = top.table("identity", required=True)
-    identity = None
-    if table is not None:
-        values = {f: table.get(f, str, required=True) for f in _IDENTITY_FIELDS}
-        mip_era = table.get("mip_era", str, required=False)
-        resolution = table.get("nominal_resolution", str, required=False)
-        license_id = table.get("license_id", str, required=False)
-        table.finish()
-        if all(values.values()):
-            identity = OutputIdentity(
-                **values,
-                mip_era=mip_era or "CMIP7",
-                nominal_resolution=resolution,
-                license_id=license_id,
-            )
-    model = ModelSetup()
-    model_table = top.table("model", required=False)
-    if model_table is not None:
-        period = model_table.get("accumulation_period", str, required=False)
-        config_file = model_table.get("finished_config", str, required=False)
-        model_table.finish()
-        if period is not None:
-            try:
-                duration_seconds(period)
-            except UnitsError as err:
-                model_table._problem("accumulation_period", str(err))
-        config_path = None
-        if config_file is not None:
-            config_path = path.parent / config_file
-            if not config_path.is_file():
-                model_table._problem("finished_config", f"no file {config_path}")
-        model = ModelSetup(accumulation_period=period, finished_config=config_path)
-    rule_set = _run_rule_set(top, path, problems)
-    select = top.get("select", list, required=False)
-    if select is not None and not all(isinstance(n, str) for n in select):
-        top._problem("select", f"expected a list of rule names, got {select!r}")
-        select = None
-    elif select is not None and rule_set is not None:
-        problems += [f"select: {m}" for m in _unknown_rules(select, list(rule_set.rules))]
-    input_dir, years, units_table = _input_table(top.table("input", required=False), path.parent)
-    output_root, time_units = None, None
-    output = top.table("output", required=False)
-    if output is not None:
-        root = output.get("root", str, required=True)
-        time_units = output.get("time_units", str, required=False)
-        output.finish()
-        output_root = path.parent / root if root else None
-    top.finish()
+    data = _read(path, f"run file {path}")
+    found = schema.fields(_RunFile, data, "", problems) or {}
+    identity = found.get("identity")
+    model = _model(found.get("model"), path.parent, problems)
+    rule_set = _run_rule_set(data, found, path, problems)
+    select = found.get("select")
+    if select is not None and rule_set is not None:
+        problems += [f"select: {m}" for m in _unknown_rules(list(select), list(rule_set.rules))]
+    inputs: _InputSection | None = found.get("input")
+    years, units_table = None, None
+    if inputs is not None:
+        years = _years(inputs.years, problems)
+        units_table = inputs.units
+        if units_table is not None and not re.fullmatch(r"[\w.]+:\w+", units_table):
+            message = f"expected 'module:name' of a units table, got {units_table!r}"
+            _problem(problems, "input.units", message)
+    output: _OutputSection | None = found.get("output")
     if problems:
         raise RuleError(f"run file {path}", problems)
     assert identity is not None
@@ -496,23 +504,25 @@ def load_run(path: str | Path) -> RunConfig:
         model=model,
         rules=rule_set.rules if rule_set else MappingProxyType({}),
         fragments=rule_set.fragments if rule_set else None,
-        select=tuple(select) if select is not None else None,
-        input_dir=input_dir,
+        select=select,
+        input_dir=path.parent / inputs.directory if inputs else None,
         years=years,
         units_table=units_table,
-        output_root=output_root,
-        time_units=time_units or RunConfig.time_units,
+        output_root=path.parent / output.root if output else None,
+        time_units=(output.time_units if output else None) or RunConfig.time_units,
         source=path,
     )
 
 
-def _run_rule_set(top: _Table, path: Path, problems: list[str]) -> RuleSet | None:
+def _run_rule_set(
+    data: dict[str, Any], found: dict[str, Any], path: Path, problems: list[str]
+) -> RuleSet | None:
     """The run file's rule set: in the file named by ``rule_set``, or written inline."""
-    named = top.get("rule_set", str, required=False)
-    inline = [k for k in _RULE_SET_KEYS if k in top.data]
+    named = found.get("rule_set")
+    inline = [k for k in _RULE_SET_KEYS if k in data]
     if named is not None and inline:
-        top.used.update(inline)
-        top._problem(
+        _problem(
+            problems,
             "rule_set",
             f"give either a rule set file or the rule set inline, not both ({', '.join(inline)})",
         )
@@ -520,14 +530,14 @@ def _run_rule_set(top: _Table, path: Path, problems: list[str]) -> RuleSet | Non
     if named is not None:
         rule_set_path = path.parent / named
         if not rule_set_path.is_file():
-            top._problem("rule_set", f"no file {rule_set_path}")
+            _problem(problems, "rule_set", f"no file {rule_set_path}")
             return None
         try:
             return load_rule_set(rule_set_path)
         except RuleError as err:
             problems.extend(str(err).splitlines())
             return None
-    return _rule_set(top, path) if inline else None
+    return _rule_set(found, path, problems) if inline else None
 
 
 def _unknown_rules(names: list[str], known: list[str]) -> list[str]:
@@ -548,27 +558,3 @@ def pick_rules(config: RunConfig, names: list[str] | None = None) -> list[Rule]:
     if problems:
         raise RuleError(f"run file {config.source}", problems)
     return [config.rules[n] for n in chosen]
-
-
-def _input_table(
-    table: _Table | None, base: Path
-) -> tuple[Path | None, tuple[int, int] | None, str | None]:
-    if table is None:
-        return None, None, None
-    directory = table.get("directory", str, required=True)
-    value = table.get("years", list, required=False)
-    units = table.get("units", str, required=False)
-    if units is not None and not re.fullmatch(r"[\w.]+:\w+", units):
-        table._problem("units", f"expected 'module:name' of a units table, got {units!r}")
-    table.finish()
-    years = None
-    if value is not None:
-        if len(value) != 2 or not all(
-            isinstance(v, int) and not isinstance(v, bool) for v in value
-        ):
-            table._problem("years", f"expected [first, last] as two integers, got {value!r}")
-        elif value[0] > value[1]:
-            table._problem("years", f"first year {value[0]} is after last year {value[1]}")
-        else:
-            years = (value[0], value[1])
-    return (base / directory if directory else None), years, units
