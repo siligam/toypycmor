@@ -119,7 +119,10 @@ the rule expects 'K'`; nothing is converted behind your back. Leave the units ou
 `convert_units` converts from those. Both work. Declare the units when the rule is only right for
 one kind of data, as `rsut` is for accumulated J m-2, and leave them out when any unit that
 converts will do. Files that carry no units at all are a separate matter: the model's units table
-(`awiesm3.units:XIOS`) fills those in, and only those, never over a file's own units.
+(`awiesm3.units:XIOS`) fills those in, and only those, never over a file's own units. What it
+fills in is assumed, not checked against the values: a file in °C that lost its units attribute
+is labelled `K` and passes, with or without units on the rule. The `had no units; 'K' from ...`
+note in the report is the only sign of it, so read that note.
 
 Everything else about the output (units, standard name, cell methods, dimensions, the 19
 pressure levels of `ta`) comes from the CMIP7 tables by the compound name. The rule doesn't

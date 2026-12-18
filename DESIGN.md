@@ -168,7 +168,9 @@ CheckResult(name, status, subject, message)  # status: pass | fail | na
   fact about the model, not about one rule: it lives once in the model module (`awiesm3.units:XIOS`), named by the
   run file (`[input] units`). The input edge fills in from it only where a file has no units, never over units it
   has, and the check reports where they came from. The rule's per-input `units` stay a pure expectation. (The earlier version had a units hint that wrote `K`
-  onto a file in °C, and every later check then passed.)
+  onto a file in °C, and every later check then passed.) The table is still an assumption about what the model
+  writes, not a check on the values: a file in °C without a units attribute gets `K` and passes, declared units or
+  not (tried: the written mean was off by 273). The report's note is the only trace.
 - **Output checks** are what CMIP7 requires: units, standard_name, cell_methods, coordinates and bounds, all read
   from the tables (`must_have_bounds`, `stored_direction`, `valid_min`/`valid_max`, scalar values, requested
   levels). Several are ported from cc-plugin-wcrp. Global attributes come with esgvoc.
