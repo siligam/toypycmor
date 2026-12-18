@@ -99,8 +99,9 @@ What looks most useful to carry over, one piece at a time, is a compliance-style
 on any dataset, and steps that declare what they need and provide. Neither needs a rewrite. The
 reasoning, including what did not work in the first iteration, is in [DESIGN.md](DESIGN.md).
 
-A next step is to run existing pycmor rule files through toypycmor, to see what carries over and
-where the gaps are.
+The 30 AWI-ESM3 LR `core_atm` rules from pycmor were converted and run through toypycmor on
+synthetic data: 29 run and agree with pycmor's arithmetic (one has no input files). The details
+and the limits of that test are in [examples/pycmor-core-atm](examples/pycmor-core-atm/README.md).
 
 ## Setup
 
