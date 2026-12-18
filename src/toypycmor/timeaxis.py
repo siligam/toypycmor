@@ -6,21 +6,27 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-PERIOD_FREQUENCIES = ("day", "mon", "yr")
+PERIOD_FREQUENCIES = ("day", "mon", "yr")  # periods a step can set time bounds for
+HOURS = {"1hr": 1, "3hr": 3, "6hr": 6}  # sub-daily periods, for checking input time axes
 
 
 def period_start(t: Any, frequency: str) -> Any:
     zero = {"hour": 0, "minute": 0, "second": 0, "microsecond": 0}
+    if frequency in HOURS:
+        return t.replace(hour=t.hour - t.hour % HOURS[frequency], minute=0, second=0, microsecond=0)
     if frequency == "day":
         return t.replace(**zero)
     if frequency == "mon":
         return t.replace(day=1, **zero)
     if frequency == "yr":
         return t.replace(month=1, day=1, **zero)
-    raise ValueError(f"no calendar period for frequency {frequency!r}; known: {PERIOD_FREQUENCIES}")
+    known = (*HOURS, *PERIOD_FREQUENCIES)
+    raise ValueError(f"no calendar period for frequency {frequency!r}; known: {known}")
 
 
 def next_period(start: Any, frequency: str) -> Any:
+    if frequency in HOURS:
+        return start + timedelta(hours=HOURS[frequency])
     if frequency == "day":
         # cftime and pandas both add a timedelta in their own calendar.
         return start + timedelta(days=1)

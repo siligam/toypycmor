@@ -38,8 +38,8 @@ from toypycmor.rules import Rule, RunConfig
 from toypycmor.run import RunError, StepRecord, run
 from toypycmor.sources import (
     InputError,
-    _frequency,
     _time_dim,
+    input_frequency,
     load_units_table,
     merge_inputs,
     open_input,
@@ -115,7 +115,7 @@ class Diagnosis:
         return "\n".join(lines)
 
 
-def _summary(spec: Input, ds: xr.Dataset) -> InputSummary:
+def _summary(spec: Input, ds: xr.Dataset, output: str) -> InputSummary:
     da = ds[spec.variable]
     shape = f"{spec.variable}({', '.join(f'{d}={n}' for d, n in da.sizes.items())}) {da.dtype}"
     units = str(da.attrs.get("units", "no units attribute"))
@@ -132,7 +132,7 @@ def _summary(spec: Input, ds: xr.Dataset) -> InputSummary:
         first, last = values[0], values[-1]
         if np.issubdtype(values.dtype, np.datetime64):
             first, last = (np.datetime_as_string(v, unit="D") for v in (first, last))
-        time = f"{name}: {first} .. {last}, {_frequency(values) or 'irregular'}"
+        time = f"{name}: {first} .. {last}, {input_frequency(values, output) or 'irregular'}"
         time += f", {calendar}" if calendar else ""
     return InputSummary(
         spec.name, tuple(ds.encoding["source_files"]), shape, f"units: {units}", time
@@ -184,7 +184,7 @@ def _inputs_stage(
             findings.append(Finding("input", spec.name, str(err)))
             summaries.append(InputSummary(spec.name, error=f"not opened: {err}"))
             continue
-        summaries.append(_summary(spec, ds))
+        summaries.append(_summary(spec, ds, contract.variable.frequency))
         parts.append(ds)
     merged = None
     if not findings:

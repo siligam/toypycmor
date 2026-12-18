@@ -16,8 +16,11 @@ Not a step: it sits before the steps, like ``write`` sits after them.
 - Variables without a units attribute get theirs from the model's units table, if the run names
   one (``awiesm3.units:XIOS``): filled in only where missing, never over a file's own units, and
   reported by the input check.
-- Gaps and duplicates are refused with the periods named (``2000-03..2000-05``), for daily,
-  monthly and yearly input. Other spacings aren't gap-checked yet.
+- Gaps and duplicates are refused with the periods named (``2000-03..2000-05``). The input's
+  period is the output's, or a finer one (day, 6hr, 3hr, 1hr) when the time steps are clearly
+  closer than that; a gap never makes it coarser, so monthly input with every other month missing
+  is refused, not read as two-monthly. Outputs with other frequencies (dec, subhr) aren't
+  gap-checked.
 """
 
 import importlib
@@ -33,6 +36,7 @@ import xarray as xr
 
 from toypycmor.checks.roles import is_datetime_like
 from toypycmor.contract import Contract, Input
+from toypycmor.contract.variable import APPROX_INTERVAL_DAYS
 from toypycmor.timeaxis import next_period, period_start
 from toypycmor.units import UnitsError, parse_units
 
@@ -82,7 +86,27 @@ def _time_dim(ds: xr.Dataset) -> str | None:
     return dims[0] if len(dims) == 1 else None
 
 
-_PERIOD_DAYS = {"day": 1.0, "mon": 30.0, "yr": 365.0}
+# From coarse to fine: an input's period is the output's or one further down this list.
+_PERIODS = ("yr", "mon", "day", "6hr", "3hr", "1hr")
+
+
+def input_frequency(values: np.ndarray, output: str) -> str | None:
+    """The period of an input time axis: ``output`` or the first finer one the steps fit.
+
+    The steps fit a period when their median spacing is at least 85 % of it, so 28-day months
+    count as monthly. A gap can only widen the spacing, so it never makes the period coarser
+    than the output's: monthly input with every other month missing stays monthly, and its gaps
+    are found. One time step gives ``output``. ``None`` when ``output`` isn't one of the periods
+    here (dec, subhr) or the steps are closer than an hour.
+    """
+    if output not in _PERIODS:
+        return None
+    candidates = _PERIODS[_PERIODS.index(output) :]
+    if values.size < 2:
+        return output
+    dates = _dates(values)
+    days = float(np.median([(b - a).total_seconds() / 86400 for a, b in itertools.pairwise(dates)]))
+    return next((f for f in candidates if days >= 0.85 * APPROX_INTERVAL_DAYS[f]), None)
 
 
 def period_chunks(values: np.ndarray, period: str) -> tuple[int, ...]:
@@ -92,11 +116,8 @@ def period_chunks(values: np.ndarray, period: str) -> tuple[int, ...]:
 
 
 def _finer_than(values: np.ndarray, period: str) -> bool:
-    if period not in _PERIOD_DAYS or values.size < 2:
-        return False
-    dates = _dates(values)
-    days = np.median([(b - a).total_seconds() / 86400 for a, b in itertools.pairwise(dates)])
-    return bool(days < _PERIOD_DAYS[period] * 0.85)
+    found = input_frequency(values, period)
+    return found is not None and found != period
 
 
 def _open_file(path: Path, period: str | None) -> xr.Dataset:
@@ -162,19 +183,9 @@ def _dates(values: np.ndarray) -> list[Any]:
     return list(values)
 
 
-def _frequency(values: np.ndarray) -> str | None:
-    """day, mon or yr from the median spacing; None for anything else."""
-    if values.size < 2:
-        return None
-    dates = _dates(values)
-    days = np.median([(b - a).total_seconds() / 86400 for a, b in itertools.pairwise(dates)])
-    for name, low, high in (("day", 0.9, 1.1), ("mon", 27, 32), ("yr", 359, 367)):
-        if low <= days <= high:
-            return name
-    return None
-
-
 def _label(t: Any, frequency: str) -> str:
+    if frequency in ("1hr", "3hr", "6hr"):
+        return f"{t.year:04d}-{t.month:02d}-{t.day:02d}T{t.hour:02d}"
     if frequency == "day":
         return f"{t.year:04d}-{t.month:02d}-{t.day:02d}"
     if frequency == "mon":
@@ -217,12 +228,17 @@ def gaps_and_duplicates(
     return [a if a == b else f"{a}..{b}" for a, b in runs], duplicates
 
 
-def _check_gaps(ds: xr.Dataset, name: str, years: tuple[int, int] | None) -> None:
+def _check_gaps(
+    ds: xr.Dataset, name: str, years: tuple[int, int] | None, output: str | None
+) -> None:
     time = _time_dim(ds)
     if time is None:
         return
-    frequency = _frequency(ds[time].values)
+    output = output or "yr"  # no output given: start from the coarsest period
+    frequency = input_frequency(ds[time].values, output)
     if frequency is None:
+        if output in _PERIODS:
+            raise InputError(f"input {name!r}: time steps less than an hour apart")
         return
     missing, duplicates = gaps_and_duplicates(ds[time].values, frequency, years)
     if duplicates:
@@ -245,7 +261,7 @@ def open_input(
     ``period``: the output frequency (``mon``); input finer than that is chunked by it.
     """
     ds = _open(Path(directory), spec, years, units or {}, units_source, period)
-    _check_gaps(ds, spec.name, years)
+    _check_gaps(ds, spec.name, years, period)
     return ds
 
 

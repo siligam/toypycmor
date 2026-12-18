@@ -9,6 +9,7 @@ from toypycmor.memory import chunk_hints
 from toypycmor.sources import (
     InputError,
     gaps_and_duplicates,
+    input_frequency,
     open_input,
     open_inputs,
     period_chunks,
@@ -195,3 +196,72 @@ def test_bad_units_tables(xios_files, ref, message):
     xios_files(TAS_STEM, {"2t": "K"})
     with pytest.raises(InputError, match=message):
         open_inputs(tas_contract_from_rule(), xios_files.directory, units_table=ref)
+
+
+class TestInputFrequency:
+    """The period of an input: the output's, or finer when the steps are clearly closer."""
+
+    def test_the_output_period_when_the_steps_fit_it(self):
+        months = xr.date_range("2000-01-16", periods=24, freq="MS").values
+        assert input_frequency(months, "mon") == "mon"
+
+    def test_gaps_never_make_it_coarser(self):
+        # Every other month missing: 61 days apart, still monthly, so the gaps are found.
+        months = xr.date_range("2000-01-16", periods=24, freq="MS").values[::2]
+        assert input_frequency(months, "mon") == "mon"
+
+    def test_finer_input(self):
+        days = xr.date_range("2000-01-01T12", periods=60, freq="D").values
+        assert input_frequency(days, "mon") == "day"
+        six_hours = xr.date_range("2000-01-01", periods=40, freq="6h").values
+        assert input_frequency(six_hours, "day") == "6hr"
+
+    def test_one_step_is_the_output_period(self):
+        assert input_frequency(np.array(["2000-01-16"], dtype="datetime64[ns]"), "mon") == "mon"
+
+    def test_closer_than_an_hour_or_an_unknown_period(self):
+        half_hours = xr.date_range("2000-01-01", periods=48, freq="30min").values
+        assert input_frequency(half_hours, "day") is None
+        assert input_frequency(half_hours, "dec") is None
+
+
+def one_step_files(directory, stamps):
+    for i, stamp in enumerate(stamps):
+        t = np.array([stamp], dtype="datetime64[ns]")
+        ds = xr.Dataset(
+            {"2t": (("time_counter", "lat"), np.ones((1, 2), "f4"), {"units": "K"})},
+            coords={"time_counter": t, "lat": [0.0, 1.0]},
+        )
+        ds.to_netcdf(directory / f"part_{i:03d}.nc")
+
+
+GAPS = [
+    # every other month missing: was read as quarterly and passed
+    ([f"2000-{m:02d}-16" for m in range(1, 13, 2)], None, "missing 2000-02, 2000-04"),
+    # January and June: was read as every two quarters and passed
+    (["2000-01-16", "2000-06-16"], (2000, 2000), "missing 2000-02..2000-05, 2000-07..2000-12"),
+    # one step for two years asked: wasn't checked at all
+    (["2000-01-16"], (2000, 2001), "missing 2000-02..2001-12"),
+]
+
+
+@pytest.mark.parametrize(("stamps", "years", "message"), GAPS)
+def test_monthly_gaps_that_used_to_pass(tmp_path, stamps, years, message):
+    from toypycmor.contract import Input
+
+    one_step_files(tmp_path, stamps)
+    with pytest.raises(InputError, match=message):
+        open_input(tmp_path, Input("2t", pattern=r"part_\d+\.nc$"), years=years, period="mon")
+
+
+def test_a_missing_six_hourly_step(tmp_path):
+    from toypycmor.contract import Input
+
+    t = xr.date_range("2000-01-01", periods=40, freq="6h").values
+    ds = xr.Dataset(
+        {"2t": (("time_counter", "lat"), np.ones((39, 2), "f4"), {"units": "K"})},
+        coords={"time_counter": np.delete(t, 10), "lat": [0.0, 1.0]},
+    )
+    ds.to_netcdf(tmp_path / "part_000.nc")
+    with pytest.raises(InputError, match="missing 2000-01-03T12"):
+        open_input(tmp_path, Input("2t", pattern=r"part_\d+\.nc$"), period="day")
