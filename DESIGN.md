@@ -1,12 +1,11 @@
 # toypycmor: design
 
-Second iteration, 2026-12-14. The first one (Aug–Dec 2026) is archived as `toypycmor-archive` on the NAS Forgejo,
-tag `archive-2026-12-14`.
+Second iteration, 2026-12-14. The first one (Aug–Dec 2026) is not part of this repository.
 
 ## What this is
 
-A small prototype of an architecture for CMORization. It's meant as input for the joint AWI/DKRZ pycmor talks in
-February 2027, not as a pycmor replacement. pycmor has the model knowledge and the production rules; this repo shows
+A small prototype of an architecture for CMORization. It's a side project to explore ideas for pycmor, not a
+pycmor replacement. pycmor has the model knowledge and the production rules; this repo shows
 a way to structure the core so that mistakes are caught early and by name. It doesn't copy pycmor's decisions.
 
 It is driven by four real cases from the AWI-ESM3 LR rules (pycmor branch `feat/cmip7-awiesm3-veg-hr`,
