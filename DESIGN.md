@@ -78,7 +78,9 @@ rules:
 ```
 
 An input is `name: units`, or `name: {units, pattern, variable}` when its files don't follow the template, or a
-bare name in a list (`inputs: [2t]`) when its units are left to the files. A rule's own `grid` replaces the
+bare name in a list (`inputs: [2t]`) when its units are left to the files. Declared units make the rule strict
+(a file in other units stops the run); left out, `input_units_match` doesn't apply to that input and the file's own
+units flow on, so `convert_units` converts from them. A rule's own `grid` replaces the
 rule set's. A step is its name, or `name: parameters` when it has any. `rename_to_output` needs no `input:` when
 the rule has one input.
 

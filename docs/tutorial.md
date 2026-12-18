@@ -112,6 +112,15 @@ own `grid`, which replaces the rule set's for that rule.
 `linear_combination` takes its terms as a mapping of input to factor, so `{tisr: 1, tsr: -1}` is
 tisr minus tsr. The result is in the first input's units, which is why the order matters.
 
+**Units on an input are an expectation, and they are optional.** `inputs: {2t: K}` says the rule
+is written for data in K. If a file says `degC`, the run stops with `'2t' says units='degC', but
+the rule expects 'K'`; nothing is converted behind your back. Leave the units out
+(`inputs: [2t]`) and the check is off: the rule takes the units the file has and
+`convert_units` converts from those. Both work. Declare the units when the rule is only right for
+one kind of data, as `rsut` is for accumulated J m-2, and leave them out when any unit that
+converts will do. Files that carry no units at all are a separate matter: the model's units table
+(`awiesm3.units:XIOS`) fills those in, and only those, never over a file's own units.
+
 Everything else about the output (units, standard name, cell methods, dimensions, the 19
 pressure levels of `ta`) comes from the CMIP7 tables by the compound name. The rule doesn't
 repeat it.
@@ -275,6 +284,8 @@ rules:
 ```
 
 The input's file name comes from `input_pattern`, and the grid from the top of the rule set.
+The `K` in `{skt: K}` is the units the rule expects; a file in other units is refused, which is
+the safe default for a new rule.
 Then run `diagnose` on it (`uv run toypycmor diagnose run.yaml ts`). The compound name is looked
 up in the CMIP7 tables, so a typo is refused with a suggestion, and everything about the output
 (units, standard name, cell methods, dimensions) comes from the table entry. If the input is in
