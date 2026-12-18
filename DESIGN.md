@@ -1,12 +1,23 @@
 # toypycmor: design
 
-Second iteration, 2026-12-14. The first one (Aug–Dec 2026) is not part of this repository.
+Status: prototype, December 2026.
 
 ## What this is
 
 A small prototype of an architecture for CMORization. It's a side project to explore ideas for pycmor, not a
 pycmor replacement. pycmor has the model knowledge and the production rules; this repo shows
 a way to structure the core so that mistakes are caught early and by name. It doesn't copy pycmor's decisions.
+
+Terms used below:
+
+| Term | Meaning |
+|------|---------|
+| CMORization | turning a model's raw output into files that meet a CMIP standard (names, units, attributes, coordinates) |
+| compound name | the CMIP7 identifier of one output variable, `atmos.tas.tavg-h2m-hxy-u.mon.glb` |
+| XIOS | the I/O server OpenIFS writes its output with (`time_counter`, `time_centered`, its own bounds) |
+| esgvoc | the Python package that serves the CMIP7 controlled vocabularies (terms, file names, directories) |
+| LR / HR | AWI-ESM3's low and high resolution setups; they differ in time step and so in accumulation period |
+| check | a cheap named test of a dataset against the contract (`units_correct`); steps declare which they need and make true |
 
 It is driven by four real cases from the AWI-ESM3 LR rules (pycmor branch `feat/cmip7-awiesm3-veg-hr`,
 `awi-esm3-lr-variables/core_atm/`):
@@ -58,7 +69,7 @@ pattern = 'atm_remapped_1m_tsr_1m_\d{4}-\d{4}\.nc$'
 units = "J m-2"
 
 [grid]
-type = "regular"
+type = "regular"                # optional: the only type there is for now
 label = "g271"
 description = "OpenIFS TCO95 interpolated by XIOS to 400 x 192"
 
@@ -128,7 +139,7 @@ its region matches the compound name's, and that the compound name is actually r
 its compound names).
 
 CMIP7 grid labels are registered grids, not CMIP6's `gr`/`gn`. AWI's 400 × 192 regular output grid is `g271`
-("regular latitude-longitude, 0.9 × 0.9375 degree"), as in AWI's production mapping. The first iteration's `gr`
+("regular latitude-longitude, 0.9 × 0.9375 degree"), as in AWI's production mapping. The earlier version's `gr`
 would have produced invalid file names.
 
 ## Checks
@@ -152,11 +163,11 @@ CheckResult(name, status, subject, message)  # status: pass | fail | na
   units attribute fails too, since derived units need a start. Which units a model writes without saying so is a
   fact about the model, not about one rule: it lives once in the model module (`awiesm3.units:XIOS`), named by the
   run file (`[input] units`). The input edge fills in from it only where a file has no units, never over units it
-  has, and the check reports where they came from. The rule's per-input `units` stay a pure expectation. (The first iteration had a units hint that wrote `K`
+  has, and the check reports where they came from. The rule's per-input `units` stay a pure expectation. (The earlier version had a units hint that wrote `K`
   onto a file in °C, and every later check then passed.)
 - **Output checks** are what CMIP7 requires: units, standard_name, cell_methods, coordinates and bounds, all read
   from the tables (`must_have_bounds`, `stored_direction`, `valid_min`/`valid_max`, scalar values, requested
-  levels). Several are ported from cc-plugin-wcrp. Global attributes come with esgvoc (step 6).
+  levels). Several are ported from cc-plugin-wcrp. Global attributes come with esgvoc.
 - **Units compare by meaning** (`K` = `kelvin`) for inputs. Output units must also be spelled as the table spells
   them; the message says when they only differ in spelling. A missing variable is `fail` or `na`, never a pass.
 - **Cost rule:** a check reads metadata and small coordinate or bounds arrays, never the data variable. A test runs
@@ -331,7 +342,7 @@ into the CF `history` attribute when the file is written.
   and writing step by step then recompressed each chunk once per step, 74 s instead of 4 s for 400 MB). How the input was stored (XIOS writes blosc_zstd with one chunk per time
   step, which netCDF refuses to write back) is dropped from every variable.
 
-Later, when the core is settled (they exist in the archive): all-or-nothing output per rule with a manifest, a run
+Possible later, when the core is settled: all-or-nothing output per rule with a manifest, a run
 record that can re-run a rule, a runner for many rules, model plugins as installed packages.
 
 ## Layout
@@ -352,9 +363,12 @@ src/toypycmor/
   accessor.py    ds.cmor
   cv.py          CMIP7 vocabularies, file names, directories (the only esgvoc import)
   units.py, timeaxis.py, infer_freq.py   helpers
+  esmtools.py    comparison of the accumulation period with esm-tools' finished_config.yaml
+  memory.py      chunk hints for the write, from the lazy graph
   data/          vendored cmip7-cmor-tables (tag in data/README.md)
 tests/           one file per module; conftest.py builds the acceptance contracts and matching datasets
-examples/awiesm3/  run file, rules and fragments as TOML, the model step and units modules, tutorial notebook
+examples/awiesm3/        run file, rules and fragments as TOML, the model step and units modules, tutorial notebook
+examples/pycmor-core-atm/  pycmor's 30 core_atm rules converted and run on synthetic data
 docs/            tutorial
 ```
 
@@ -364,7 +378,7 @@ Dependencies point one way: `data` ← `contract` ← `checks` ← `steps` ← `
 
 ## Not in scope
 
-- Automatic step ordering. The first iteration worked the order out from the declarations; on the first real rule
+- Automatic step ordering. The earlier version worked the order out from the declarations; on the first real rule
   it scheduled a units step that wasn't needed, because declarations don't show side effects. Advice and the
   moves `diagnose()` suggests are as far as it goes; what runs is always the list the user wrote.
 - Running independent steps in parallel and merging the results. Dask already makes the data work parallel.
@@ -373,19 +387,17 @@ Dependencies point one way: `data` ← `contract` ← `checks` ← `steps` ← `
 - Porting pycmor's domain code. Where needed, call pycmor or compare against it in a test.
 - Prefect.
 
-## From the first iteration
+## What was left out on purpose
 
-Brought over, re-read and adapted, with their tests: frequency inference (`infer_freq`, as is); the check bodies;
-the step bodies and their helpers (time and spatial bounds, coordinate attributes, scalar coordinates); the per-step
-checking; static validation of a user-written list; the atomic write with reopen check; the input source with its
-gap check; chunking.
+An earlier version of this prototype (August to December 2026) is not part of this repository. Its automatic step
+planner, its contract factory with 36 parameters, checks written as closures, the CMIP6 vocabulary code, YAML
+configuration and the parallel per-year writer were not carried over. What was kept, re-read and adapted: frequency
+inference, the check and step bodies, per-step checking, static validation of a user-written list, the atomic write
+with reopen check, the input source with its gap check, and chunking.
 
-Left behind: the planner, `make_contract` and its 36 parameters, checks as closures, the CMIP6 CV code, YAML config,
-the parallel per-year writer, and the 20 plan and design documents.
-
-Regression tests carried over from bugs the first iteration found: stale `coordinates` encoding after a rename; no
-institution in file names; one `tracking_id` shared by all yearly files of a rule; the input calendar overwritten
-on write; `_FillValue` on coordinates and bounds.
+Regression tests carried over from bugs it found: stale `coordinates` encoding after a rename; no institution in
+file names; one `tracking_id` shared by all yearly files of a rule; the input calendar overwritten on write;
+`_FillValue` on coordinates and bounds.
 
 ## Lessons
 
@@ -398,23 +410,6 @@ on write; `_FillValue` on coordinates and bounds.
 - xarray loses or overwrites metadata in surprising ways: `.encoding` drops after arithmetic, merges keep stale
   coordinates. Re-check after every step.
 - Anything iterated must be sorted. Plan order from a `set` depended on the hash seed.
-
-## Order of work
-
-Each step ends with tests passing and, from step 5 on, the acceptance cases running as far as the step goes.
-
-1. Skeleton: pyproject (uv, Python 3.14, ruff, ty for type checking, pytest with warnings as errors), vendored
-   tables.
-2. Contract and checks, `ds.cmor.check`, the cost test.
-3. TOML rules: schema, loader, the four cases as files.
-4. Steps and validation (`linear_combination` and `time_mean` are new).
-5. Running with per-step checks: `tas` and `rsut` in memory.
-6. Writing: esgvoc file names, atomic write, reopen check.
-7. Input edge.
-8. Daily → monthly mean, then `ta`.
-9. `diagnose` and tutorial. `diagnose(rule, run)` reports every stage it can reach (rule, vocabulary, each
-   input, run) instead of stopping at the first; `toypycmor diagnose|cmorize RUN RULE...` on the command line,
-   which also refuses two rules writing the same output before anything runs. Tutorial in `docs/tutorial.md`.
 
 ## Pinned versions
 
