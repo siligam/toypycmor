@@ -44,5 +44,5 @@ jobs:
         working-directory: examples/awiesm3
         run: |
           uv run python make_demo_input.py
-          uv run toypycmor diagnose run.toml rules/rsut.toml
-          uv run toypycmor cmorize run.toml rules/tas.toml rules/rsut.toml rules/ta.toml
+          uv run toypycmor diagnose run.yaml rsut
+          uv run toypycmor cmorize run.yaml

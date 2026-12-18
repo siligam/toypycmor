@@ -18,37 +18,23 @@ weak. See [How it compares with pycmor](#how-it-compares-with-pycmor).
 
 ## What a rule looks like
 
-A rule is a TOML file: the output variable, the named inputs, and the steps, written in the order
-they should run. This one is the top-of-atmosphere outgoing shortwave radiation of AWI-ESM3 LR,
-computed from two accumulated inputs (the full file is `examples/awiesm3/rules/rsut.toml`):
+A rule is a few lines of YAML: the output variable, its named inputs with the units expected of
+them, and the steps, written in the order they should run. Rules sit in a rule set that is the same
+for every experiment of a model setup (grid, how the model names its files, shared step lists);
+a small run file says who made the data and where the files are. This is the top-of-atmosphere
+outgoing shortwave radiation of AWI-ESM3 LR, computed from two accumulated inputs (the full files
+are `examples/awiesm3/rules.yaml` and `run.yaml`):
 
-```toml
-[rule]
-name = "rsut"
-compound_name = "atmos.rsut.tavg-u-hxy-u.mon.glb"
-
-[inputs.tisr]
-pattern = 'atm_remapped_1m_tisr_1m_\d{4}-\d{4}\.nc$'
-units = "J m-2"
-
-[inputs.tsr]
-pattern = 'atm_remapped_1m_tsr_1m_\d{4}-\d{4}\.nc$'
-units = "J m-2"
-
-[grid]
-label = "g271"
-
-[[steps]]
-step = "linear_combination"            # tisr - tsr
-terms = [{ input = "tisr", factor = 1 }, { input = "tsr", factor = -1 }]
-[[steps]]
-step = "awiesm3.steps:xios_time"       # a model step, kept outside the core
-[[steps]]
-step = "deaccumulate"                  # J m-2 -> J m-2 s-1
-[[steps]]
-step = "convert_units"                 # -> W m-2, as the CMOR table spells it
-[[steps]]
-use = "finish"                         # shared fragment: bounds, coordinates, attributes
+```yaml
+rsut:
+  compound_name: atmos.rsut.tavg-u-hxy-u.mon.glb
+  inputs: {tisr: J m-2, tsr: J m-2}
+  steps:
+    - linear_combination: {tisr: 1, tsr: -1}   # tisr - tsr
+    - awiesm3.steps:xios_time                  # a model step, kept outside the core
+    - deaccumulate                             # J m-2 -> J m-2 s-1
+    - convert_units                            # -> W m-2, as the CMOR table spells it
+    - use: finish                              # shared step list: bounds, coordinates, attributes
 ```
 
 Every step is declared with what it `requires`, what it `provides` and what it `invalidates`.
@@ -58,7 +44,8 @@ toypycmor gives advice, it never reorders.
 
 ## What it does today
 
-- Rules and a run file in TOML, and named step lists ("fragments") that rules share.
+- Rules and a run file in YAML, and named step lists ("fragments") that rules share. The rule set
+  names its grid and its input file pattern once, so a rule is only what is particular to it.
 - The contract from the vendored CMIP7 CMOR tables and
   [esgvoc](https://github.com/ESGF/esgf-vocab) (pinned database): terms, the required global
   attributes, file names and directories.
@@ -118,15 +105,15 @@ toypycmor refuses to write with any other database version.
 
 ## Try it
 
-The AWI-ESM3 examples are in `examples/awiesm3/`: a run file, four rules, the model step
+The AWI-ESM3 examples are in `examples/awiesm3/`: a run file, a rule set with four rules, the model step
 `awiesm3.steps:xios_time` and a units table. [docs/tutorial.md](docs/tutorial.md) walks through
 them with synthetic data:
 
 ```sh
 uv run python examples/awiesm3/make_demo_input.py
 cd examples/awiesm3
-uv run toypycmor diagnose run.toml rules/rsut.toml
-uv run toypycmor cmorize run.toml rules/tas.toml rules/rsut.toml rules/ta.toml
+uv run toypycmor diagnose run.yaml rsut
+uv run toypycmor cmorize run.yaml        # the rules the run file selects: tas, rsut, ta
 ```
 
 ## Licence

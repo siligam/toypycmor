@@ -5,11 +5,10 @@ from datetime import UTC, datetime
 
 import numpy as np
 import pytest
-from conftest import EXAMPLES, FRAGMENTS, GRID, IDENTITY, MODEL, TAS
+from conftest import GRID, IDENTITY, MODEL, RULES, TAS
 
 from toypycmor import cv
 from toypycmor.contract import Grid, Input, InputSpec, build_contract
-from toypycmor.rules import load_rules
 
 
 def contract(compound=TAS, identity=IDENTITY, grid=GRID):
@@ -17,7 +16,7 @@ def contract(compound=TAS, identity=IDENTITY, grid=GRID):
 
 
 def test_the_awi_examples_pass():
-    for rule in load_rules(EXAMPLES / "rules", fragments=FRAGMENTS):
+    for rule in RULES.values():
         assert cv.check_contract(rule.contract(IDENTITY, MODEL)) == [], rule.name
 
 

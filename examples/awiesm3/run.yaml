@@ -1,0 +1,25 @@
+# What changes with every run: who made the data, how the model wrote it, where the files are.
+identity:
+  activity_id: CMIP
+  institution_id: AWI
+  source_id: AWI-ESM3-5-2-cc-LR
+  experiment_id: piControl
+  variant_label: r1i1p1f1
+  nominal_resolution: 100 km
+  license_id: CC-BY-4.0
+
+model:
+  # LR: TSTEP=3600 with output every step, so accumulated fields span 1 hour
+  # (pycmor awi-esm3-lr-variables/profile.yaml: accumulation_seconds: 3600). HR differs (6 h).
+  accumulation_period: 1 hour
+  # finished_config: path/to/config/pi_finished_config.yaml   # optional: warns if the period disagrees
+
+input:
+  directory: demo/outdata          # relative to this file; make_demo_input.py writes it
+  units: awiesm3.units:XIOS        # units for variables the files leave without
+
+output:
+  root: demo/cmorized
+
+rule_set: rules.yaml               # what stays the same for this model setup
+select: [tas, rsut, ta]            # tas_from_daily writes the same file as tas: name one of them

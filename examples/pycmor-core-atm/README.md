@@ -10,7 +10,7 @@ git -C path/to/pycmor show origin/feat/cmip7-awiesm3-veg-hr:awi-esm3-lr-variable
 uv run python examples/pycmor-core-atm/pycmor_core_atm.py core_atm.yaml work/
 ```
 
-`work/` then holds the converted rules (`work/rules/`), the synthetic input (`work/outdata/`)
+`work/` then holds the converted rule set (`work/rules.yaml`) and run file (`work/run.yaml`), the synthetic input (`work/outdata/`)
 and the CMORized files (`work/cmorized/`).
 
 ## What it showed

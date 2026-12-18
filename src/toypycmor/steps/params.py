@@ -1,9 +1,10 @@
-"""Step parameters: a frozen dataclass per step, filled from the rule's TOML.
+"""Step parameters: a frozen dataclass per step, filled from the rule's YAML.
 
-Supported field types: ``str``, ``int``, ``float`` (TOML integers accepted), ``bool``,
+Supported field types: ``str``, ``int``, ``float`` (whole numbers accepted), ``bool``,
 ``X | None``, nested dataclasses and ``tuple[X, ...]`` of any of these. Unknown keys are
-errors. A schema may define ``problems(self, contract) -> list[str]`` for checks that need
-the contract (an input name that must exist in the rule).
+errors. A schema may define a classmethod ``parse(value, where, problems)`` to read the
+parameters in its own spelling, and ``problems(self, contract) -> list[str]`` for checks that
+need the contract (an input name that must exist in the rule).
 """
 
 import dataclasses
@@ -47,12 +48,15 @@ def _convert(tp: Any, value: Any, where: str, problems: list[str]) -> Any:
 
 
 def parse_params(schema: Any, value: Any, where: str, problems: list[str]) -> Any:
-    """Build ``schema`` from a TOML table, appending problems (with field paths) to ``problems``.
+    """Build ``schema`` from a YAML mapping, appending problems (with field paths) to ``problems``.
 
     Returns ``None`` if anything was wrong.
     """
+    custom = getattr(schema, "parse", None)
+    if custom is not None:  # a schema with its own spelling, e.g. linear_combination: {a: 1, b: -1}
+        return custom(value, where, problems)
     if not isinstance(value, Mapping):
-        problems.append(f"{where}: expected a table, got {type(value).__name__}")
+        problems.append(f"{where}: expected a mapping, got {type(value).__name__}")
         return None
     hints = get_type_hints(schema)
     fields = {f.name: f for f in dataclasses.fields(schema)}

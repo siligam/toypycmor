@@ -1,4 +1,4 @@
-"""``toypycmor diagnose|cmorize RUN_FILE RULE...``: the run file plus rule files or directories.
+"""``toypycmor diagnose|cmorize RUN_FILE [RULE...]``: a run file and the names of rules to run.
 
 The run file's directory is put on ``sys.path``, so model modules kept next to it
 (``awiesm3/steps.py``, ``awiesm3/units.py``) are importable by the names the rules use.
@@ -9,14 +9,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from toypycmor.rules import Fragments, Rule, RuleError, load_rule, load_rules, load_run
-
-
-def _rules(paths: list[str], fragments: Fragments | None) -> list[Rule]:
-    out: list[Rule] = []
-    for p in map(Path, paths):
-        out += load_rules(p, fragments=fragments) if p.is_dir() else [load_rule(p, fragments)]
-    return out
+from toypycmor.rules import Rule, RuleError, load_run, pick_rules
 
 
 def _same_output(rules: list[Rule]) -> list[str]:
@@ -25,7 +18,7 @@ def _same_output(rules: list[Rule]) -> list[str]:
     for rule in rules:
         by_output.setdefault(str(rule.variable.compound_name), []).append(rule.name)
     return [
-        f"rules {', '.join(names)} all write {output}; pick one"
+        f"rules {', '.join(names)} all write {output}; name one of them"
         for output, names in by_output.items()
         if len(names) > 1
     ]
@@ -40,7 +33,11 @@ def main(argv: list[str] | None = None) -> int:
     ):
         cmd = sub.add_parser(name, help=text)
         cmd.add_argument("run_file")
-        cmd.add_argument("rules", nargs="+", help="rule files or directories of rule files")
+        cmd.add_argument(
+            "rules",
+            nargs="*",
+            help="names of the rules to run (default: the run file's select, else all)",
+        )
         if name == "cmorize":
             cmd.add_argument("--overwrite", action="store_true")
             cmd.add_argument("--version", help="dataset version, default vYYYYMMDD of today")
@@ -50,7 +47,7 @@ def main(argv: list[str] | None = None) -> int:
     sys.path.insert(0, str(run_file.parent))
     try:
         config = load_run(run_file)
-        rules = _rules(args.rules, config.fragments)
+        rules = pick_rules(config, args.rules)
     except RuleError as err:
         print(err, file=sys.stderr)
         return 1

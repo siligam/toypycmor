@@ -1,16 +1,17 @@
-"""Rule and run files (TOML). See ``load`` for the format."""
+"""Run files and rule sets (YAML). See ``load`` for the format."""
 
-from toypycmor.rules.load import RuleError, load_fragments, load_rule, load_rules, load_run
-from toypycmor.rules.model import Fragments, Rule, RunConfig, StepCall
+from toypycmor.rules.load import RuleError, load_rule, load_rule_set, load_run, pick_rules
+from toypycmor.rules.model import Fragments, Rule, RuleSet, RunConfig, StepCall
 
 __all__ = [
     "Fragments",
     "Rule",
     "RuleError",
+    "RuleSet",
     "RunConfig",
     "StepCall",
-    "load_fragments",
     "load_rule",
-    "load_rules",
+    "load_rule_set",
     "load_run",
+    "pick_rules",
 ]

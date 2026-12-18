@@ -5,7 +5,7 @@
 ``core_atm.yaml`` is pycmor's ``awi-esm3-lr-variables/core_atm/cmip7_awiesm3-lr_core_atm.yaml``
 (branch ``feat/cmip7-awiesm3-veg-hr``). The script
 
-1. converts each rule to a toypycmor rule (``work/rules/<name>.toml``),
+1. converts the rules to one toypycmor rule set (``work/rules.yaml``) and a run file,
 2. writes synthetic XIOS input files for every variable the rules read (random numbers),
 3. runs ``toypycmor cmorize`` on each rule,
 4. compares each output with pycmor's arithmetic (``coefficient * input``, summed over terms).
@@ -16,6 +16,7 @@ as water density (``scale_by``), and ``1 / 9.80665`` as gravity (``scale_by``). 
 input files (``lr_fx``) are skipped. See README.md for what it showed.
 """
 
+import re
 import shutil
 import subprocess
 import sys
@@ -31,13 +32,18 @@ sys.path.insert(0, str(HERE.parents[1] / "tests"))
 
 from conftest import XIOS_PLEV_HPA, write_xios  # noqa: E402  # ty: ignore[import-not-found]
 
-GRID = (
-    'label = "g271"\n'
-    'description = "OpenIFS TCO95 interpolated by XIOS to 400 longitude x 192 latitude points"\n'
-)
-GRAVITY = 'divide_by = "9.80665 m s-2"  # standard gravity: geopotential to height'
-DENSITY = 'multiply_by = "1000 kg m-3"  # water density: m of water to kg m-2'
-STEP = "[[steps]]\n"
+TEMPLATE = r"atm_remapped_1m_{variable}_1m_\d{4}-\d{4}\.nc$"
+GRID = {"label": "g271", "description": "OpenIFS TCO95 interpolated by XIOS to 400 x 192 points"}
+_NUMBER = re.compile(r"[-+]?[0-9.]+(?:[eE][-+]?[0-9]+)?")
+_PLAIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_. -]*")
+
+
+def y(text: str) -> str:
+    """A YAML scalar: plain when that reads as the same text, else in single quotes."""
+    words = {"true", "false", "null", "yes", "no", "on", "off"}
+    if _PLAIN.fullmatch(text) and not _NUMBER.fullmatch(text) and text.lower() not in words:
+        return text
+    return "'" + text.replace("'", "''") + "'"
 
 
 def _stem(pattern: str) -> str:
@@ -58,12 +64,23 @@ def _terms(rule: dict) -> list[dict]:
     ]
 
 
-def _plain_step(name: str, **fields: str) -> str:
-    return STEP + f'step = "{name}"\n' + "".join(f'{k} = "{v}"\n' for k, v in fields.items())
+def _inputs(terms: list[dict]) -> list[str]:
+    """The ``inputs:`` lines: ``name: units``, and a pattern only where the template differs."""
+    entries = []
+    for t in terms:
+        pattern = t["pattern"].replace("\\-", "-")
+        own = pattern != TEMPLATE.replace("{variable}", re.escape(t["variable"]))
+        if own:
+            entries.append((y(t["variable"]), f"{{units: {y(t['units'])}, pattern: {y(pattern)}}}"))
+        else:
+            entries.append((y(t["variable"]), y(t["units"])))
+    if all("pattern" not in value for _, value in entries):
+        return ["    inputs: {" + ", ".join(f"{k}: {v}" for k, v in entries) + "}"]
+    return ["    inputs:"] + [f"      {k}: {v}" for k, v in entries]
 
 
 def convert(rule: dict) -> str:
-    """One toypycmor rule file for one pycmor rule."""
+    """One entry of the rule set's ``rules:`` for one pycmor rule."""
     terms = _terms(rule)
     plain = "lr_terms" not in rule
     coefficients = [t["coefficient"] for t in terms]
@@ -79,49 +96,60 @@ def convert(rule: dict) -> str:
     else:
         factors = coefficients
 
-    head = [
-        f"# converted from pycmor rule {rule['name']} ({rule['pipelines'][0]});"
-        f" lr_scale={rule.get('lr_scale')}, lr_units={rule['lr_units']}\n",
-        f'[rule]\nname = "{rule["name"]}"\ncompound_name = "{rule["compound_name"]}"\n\n',
-    ]
-    for t in terms:
-        head.append(
-            f"[inputs.{t['variable']}]\nunits = \"{t['units']}\"\npattern = '{t['pattern']}'\n\n"
-        )
-    head.append(f"[grid]\n{GRID}\n")
-
     steps = []
     if (len(terms) == 1 and factors[0] == 1) or (plain and not accumulated):
-        steps += [
-            _plain_step("awiesm3.steps:xios_time"),
-            _plain_step("rename_to_output", input=terms[0]["variable"]),
-        ]
+        steps += ["awiesm3.steps:xios_time", "rename_to_output"]
     else:
         listed = ", ".join(
-            f'{{ input = "{t["variable"]}", factor = {f:g} }}'
-            for t, f in zip(terms, factors, strict=True)
+            f"{y(t['variable'])}: {f:g}" for t, f in zip(terms, factors, strict=True)
         )
-        steps += [
-            STEP + f'step = "linear_combination"\nterms = [{listed}]\n',
-            _plain_step("awiesm3.steps:xios_time"),
-        ]
+        steps += [f"linear_combination: {{{listed}}}", "awiesm3.steps:xios_time"]
     if accumulated:
-        steps.append(_plain_step("deaccumulate"))
+        steps.append("deaccumulate")
     if gravity:
-        steps.append(STEP + f'step = "scale_by"\n{GRAVITY}\n')
+        steps.append(
+            "scale_by: {divide_by: 9.80665 m s-2}   # standard gravity: geopotential to height"
+        )
     if density:
-        steps.append(STEP + f'step = "scale_by"\n{DENSITY}\n')
+        steps.append("scale_by: {multiply_by: 1000 kg m-3}   # water density: m of water to kg m-2")
     if (
         not plain
         or accumulated
         or rule["expected_units"] != rule["lr_units"]
         or rule["lr_scale"] != 1
     ):
-        steps.append(_plain_step("convert_units"))
+        steps.append("convert_units")
     if "-p19-" in rule["compound_name"]:
-        steps.append(_plain_step("select_pressure_levels"))
-    steps.append(STEP + 'use = "finish"\n')
-    return "".join(head + steps)
+        steps.append("select_pressure_levels")
+    steps.append("{use: finish}")
+    head = f"  {rule['name']}:   # pycmor {rule['pipelines'][0]}, lr_scale={rule.get('lr_scale')}"
+    return "\n".join(
+        [
+            head,
+            f"    compound_name: {rule['compound_name']}",
+            *_inputs(terms),
+            "    steps:",
+            *(f"      - {step}" for step in steps),
+        ]
+    )
+
+
+def rule_set_text(rules: list[dict]) -> str:
+    """The whole rule set: grid, file-name template, the ``finish`` fragment and the rules."""
+    finish = [
+        "set_time_bounds", "set_time_midpoint", "set_spatial_bounds",
+        "set_scalar_coordinates", "set_coordinate_attributes", "set_variable_attributes",
+    ]  # fmt: skip
+    head = [
+        "# Converted from pycmor's core_atm rules by pycmor_core_atm.py.",
+        f"grid: {{label: {GRID['label']}, description: {y(GRID['description'])}}}",
+        f"input_pattern: {y(TEMPLATE)}",
+        "fragments:",
+        "  finish:",
+        *(f"    - {name}" for name in finish),
+        "rules:",
+    ]
+    return "\n".join(head + [convert(r) for r in rules]) + "\n"
 
 
 def write_inputs(rules: list[dict], outdata: Path) -> int:
@@ -172,16 +200,17 @@ def compare(rule: dict, work: Path) -> str:
 
 def main(yaml_path: Path, work: Path) -> int:
     rules = yaml.safe_load(yaml_path.read_text())["rules"]
-    (work / "rules").mkdir(parents=True, exist_ok=True)
-    shutil.copy(AWIESM3 / "steps.toml", work)
+    work.mkdir(parents=True, exist_ok=True)
     shutil.copytree(AWIESM3 / "awiesm3", work / "awiesm3", dirs_exist_ok=True)
-    run = (AWIESM3 / "run.toml").read_text().replace("demo/outdata", "outdata")
-    (work / "run.toml").write_text(run.replace("demo/cmorized", "cmorized"))
+    run = (AWIESM3 / "run.yaml").read_text().replace("demo/outdata", "outdata")
+    run = run.replace("demo/cmorized", "cmorized")
+    (work / "run.yaml").write_text(
+        "".join(ln for ln in run.splitlines(True) if "select:" not in ln)
+    )
 
     skipped = [r["name"] for r in rules if r["pipelines"] == ["lr_fx"]]
     todo = [r for r in rules if r["name"] not in skipped]
-    for rule in todo:
-        (work / "rules" / f"{rule['name']}.toml").write_text(convert(rule))
+    (work / "rules.yaml").write_text(rule_set_text(todo))
     print(f"{len(todo)} rules converted, skipped (no input files): {', '.join(skipped) or 'none'}")
     print(f"{write_inputs(rules, work / 'outdata')} synthetic input file sets written")
 
@@ -189,7 +218,7 @@ def main(yaml_path: Path, work: Path) -> int:
     for rule in todo:
         name = rule["name"]
         done = subprocess.run(
-            [sys.executable, "-m", "toypycmor", "cmorize", "run.toml", f"rules/{name}.toml"],
+            [sys.executable, "-m", "toypycmor", "cmorize", "run.yaml", name],
             cwd=work, capture_output=True, text=True, check=False,
         )  # fmt: skip
         if done.returncode:

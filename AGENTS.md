@@ -41,11 +41,13 @@ There is no CI. Run `uv run pre-commit install` once per clone and NEVER commit 
 
 ## Tutorial notebook
 
-- `examples/awiesm3/tutorial.ipynb` is stored without outputs. Before committing:
-  `uv run --with nbconvert jupyter nbconvert --clear-output --inplace examples/awiesm3/tutorial.ipynb`
+- `examples/awiesm3/tutorial.ipynb` is stored with its outputs, so it reads on GitHub. After changing it, or
+  anything it shows, run it in a scratch copy of the repository (`examples/awiesm3` plus `tests/`, since
+  `make_demo_input.py` imports `tests/conftest.py`), with `uv run --with nbconvert --with ipykernel jupyter
+  nbconvert --to notebook --execute --inplace tutorial.ipynb`, and copy the result back. Check that no scratch
+  path or home directory is in the stored outputs (`grep -c "/tmp/\|/home/"`), and that no cell has an error.
 - The overview diagram is a cell attachment and `tutorial-overview.svg` is its source. After editing the SVG, embed
-  it again so the attachment equals the file, then run the command above (it also keeps nbformat's standard layout).
-- After changing the notebook, run it top to bottom (`docs/tutorial.md`).
+  it again so the attachment equals the file, then run the notebook again.
 
 ## Writing
 

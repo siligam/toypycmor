@@ -1,4 +1,4 @@
-"""What a rule file and a run file become after loading."""
+"""What a rule set and a run file become after loading."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -19,7 +19,7 @@ from toypycmor.contract import (
 
 
 def _freeze(value: Any) -> Any:
-    """Read-only copies of TOML values: tables become mappings, arrays tuples."""
+    """Read-only copies of YAML values: mappings stay mappings, lists become tuples."""
     if isinstance(value, dict):
         return MappingProxyType({k: _freeze(v) for k, v in value.items()})
     if isinstance(value, list):
@@ -81,19 +81,33 @@ class Rule:
 
 @dataclass(frozen=True)
 class Fragments:
-    """Named step lists that rules include with ``use = "name"``. See ``load_fragments``."""
+    """Named step lists that rules include with ``use: name``. See ``load_rule_set``."""
 
     lists: Mapping[str, tuple[StepCall, ...]]
     source: Path | None = None
 
 
 @dataclass(frozen=True)
+class RuleSet:
+    """Rules that share fragments, a default grid and an input file-name template.
+
+    Stable for a model setup: the same rule set serves every experiment of that setup.
+    """
+
+    rules: Mapping[str, Rule]
+    fragments: Fragments
+    source: Path | None = None
+
+
+@dataclass(frozen=True)
 class RunConfig:
-    """What all rules of a run share: the identity, where inputs are and outputs go."""
+    """What all rules of a run share (identity, where inputs are and outputs go), and its rules."""
 
     identity: OutputIdentity
     model: ModelSetup = field(default_factory=ModelSetup)
+    rules: Mapping[str, Rule] = field(default_factory=lambda: MappingProxyType({}))
     fragments: Fragments | None = None
+    select: tuple[str, ...] | None = None  # the rules to run when none are named
     input_dir: Path | None = None
     years: tuple[int, int] | None = None
     units_table: str | None = None

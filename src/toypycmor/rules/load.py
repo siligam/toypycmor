@@ -1,71 +1,64 @@
-"""Load rule and run files (TOML), checking every field.
+"""Load run files and rule sets (YAML), checking every field.
 
 Unknown keys are errors (a typo in an optional field would otherwise be silently ignored), and
 all problems of a file are reported at once, each naming its field::
 
-    rule 'rsut' (examples/awiesm3/rsut.toml):
-      inputs.tisr.unit: unknown key; did you mean 'units'?
-      steps[2]: no 'step' key
+    rule set rules.yaml:
+      rules.rsut.inputs.tisr.unit: unknown key; did you mean 'units'?
+      rules.rsut.steps[2]: expected a step name or one 'name: parameters' entry, got 3 keys
 
-A rule file::
+A **run file** is what changes with every run: who made the data, how the model wrote it and
+where the files are. It names its rule set, or holds the rule set itself::
 
-    [rule]
-    name = "tas"
-    compound_name = "atmos.tas.tavg-h2m-hxy-u.mon.glb"
+    identity:
+      activity_id: CMIP
+      institution_id: AWI
+      source_id: AWI-ESM3-5-2-cc-LR
+      experiment_id: piControl
+      variant_label: r1i1p1f1
+      mip_era: CMIP7                  # optional
+      nominal_resolution: 100 km      # optional here, required to write
+      license_id: CC-BY-4.0           # optional here, required to write
+    model:                            # optional: how the model wrote its output
+      accumulation_period: 1 hour     # for deaccumulate; the time step times the output frequency
+      finished_config: ../config/pi_finished_config.yaml   # optional: compared with the period
+    input:                            # optional here, required to run
+      directory: outdata/oifs         # relative to the run file
+      years: [2000, 2009]             # optional: first and last year
+      units: awiesm3.units:XIOS       # optional: model units table for files without units
+    output:                           # optional here, required to run
+      root: cmorized                  # relative to the run file
+      time_units: days since 1850-01-01   # optional
+    rule_set: rules.yaml              # relative to the run file; or write the rule set inline
+    select: [tas, rsut]               # optional: the rules to run when none are named
 
-    [inputs.2t]                 # one table per named input
-    units = "K"                 # optional: what the raw data must be in
-    pattern = '...'             # optional: file name pattern
-    variable = "2t"             # optional: name in the raw data, defaults to the input name
+A **rule set** is what stays the same for a model setup: a default grid, a template for the
+input file names, shared step lists ("fragments") and the rules::
 
-    [grid]
-    label = "g271"
-    description = "..."         # optional
-    type = "regular"            # optional, the only type for now
-
-    [processing]                # optional
-    frequency_tolerance = 0.15
-
-    [[steps]]
-    step = "convert_units"      # plus the step's own parameters
-    [[steps]]
-    use = "finish"              # a named fragment from the run's fragments file, as it is
-
-A run file::
-
-    [identity]
-    activity_id = "CMIP"
-    institution_id = "AWI"
-    source_id = "AWI-ESM3-5-2-cc-LR"
-    experiment_id = "piControl"
-    variant_label = "r1i1p1f1"
-    mip_era = "CMIP7"           # optional
-    nominal_resolution = "100 km"  # optional here, required to write
-    license_id = "CC-BY-4.0"    # optional here, required to write
-
-    [rules]                     # optional
-    fragments = "steps.toml"    # named step lists for use = "..." (see load_fragments)
-
-    [model]                     # optional: how the model wrote its output
-    accumulation_period = "1 hour"  # for deaccumulate; set by time step and output frequency
-    finished_config = "../config/pi_finished_config.yaml"  # optional: compared with the period
-
-    [input]                     # optional here, required to run
-    directory = "outdata/oifs"  # relative to the run file
-    years = [2000, 2009]        # optional: first and last year
-    units = "awiesm3.units:XIOS"  # optional: model units table for files without units
-
-    [output]                    # optional here, required to run
-    root = "cmorized"           # relative to the run file
-    time_units = "days since 1850-01-01"  # optional
+    grid: {label: g271, description: "OpenIFS TCO95 ..."}     # a rule may override it
+    input_pattern: 'atm_remapped_1m_{variable}_1m_\\d{4}-\\d{4}\\.nc$'   # {variable}: the input's
+    fragments:
+      finish: [set_time_bounds, set_time_midpoint]            # used with {use: finish}
+    rules:
+      rsut:
+        compound_name: atmos.rsut.tavg-u-hxy-u.mon.glb
+        inputs: {tisr: J m-2, tsr: J m-2}   # name: units; or name: {units, pattern, variable}
+        steps:
+          - linear_combination: {tisr: 1, tsr: -1}   # name: parameters
+          - awiesm3.steps:xios_time                  # a step without parameters: just its name
+          - deaccumulate
+          - convert_units
+          - use: finish                              # a fragment, as it is
 """
 
 import difflib
 import re
-import tomllib
 from collections.abc import Iterable
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
+
+import yaml
 
 from toypycmor.contract import (
     CompoundName,
@@ -79,10 +72,12 @@ from toypycmor.contract import (
     TableError,
     VariableSpec,
 )
-from toypycmor.rules.model import Fragments, Rule, RunConfig, StepCall
+from toypycmor.rules.model import Fragments, Rule, RuleSet, RunConfig, StepCall
+from toypycmor.rules.yamlio import read_yaml
 from toypycmor.units import UnitsError, duration_seconds
 
 _STEP_NAME = re.compile(r"[A-Za-z_]\w*|[A-Za-z_][\w.]*:[A-Za-z_]\w*")
+_RULE_SET_KEYS = ("grid", "input_pattern", "fragments", "rules")
 
 
 class RuleError(ValueError):
@@ -95,7 +90,7 @@ class RuleError(ValueError):
 
 
 class _Table:
-    """Reads one TOML table, recording problems instead of raising."""
+    """Reads one mapping, recording problems instead of raising."""
 
     def __init__(self, data: Any, where: str, problems: list[str]) -> None:
         self.where = where
@@ -105,7 +100,7 @@ class _Table:
             self.data: dict[str, Any] = data
         else:
             self.data = {}
-            self._problem("", f"expected a table, got {type(data).__name__}")
+            self._problem("", f"expected a mapping, got {type(data).__name__}")
 
     def _path(self, key: str) -> str:
         return f"{self.where}.{key}" if self.where and key else self.where or key
@@ -121,12 +116,15 @@ class _Table:
             return None
         value = self.data[key]
         kinds = kind if isinstance(kind, tuple) else (kind,)
-        # TOML integers are fine where a float is expected; booleans are not numbers here.
+        # A whole number is fine where a float is expected; booleans are not numbers here.
         if float in kinds and isinstance(value, int) and not isinstance(value, bool):
             value = float(value)
         if not isinstance(value, kinds) or (isinstance(value, bool) and bool not in kinds):
             names = " or ".join(k.__name__ for k in kinds)
-            self._problem(key, f"expected {names}, got {type(value).__name__} {value!r}")
+            hint = ""
+            if str in kinds and isinstance(value, (bool, int, float)):
+                hint = " (YAML read it as a number or boolean; put it in quotes to keep it text)"
+            self._problem(key, f"expected {names}, got {type(value).__name__} {value!r}{hint}")
             return None
         return value
 
@@ -138,43 +136,66 @@ class _Table:
         allowed = self.used | set(extra_allowed)
         for key in self.data:
             if key not in allowed:
-                close = difflib.get_close_matches(key, sorted(allowed), n=1)
+                close = difflib.get_close_matches(str(key), sorted(map(str, allowed)), n=1)
                 hint = f"; did you mean {close[0]!r}?" if close else ""
-                self._problem(key, f"unknown key{hint}")
+                self._problem(str(key), f"unknown key{hint}")
 
 
-def _read_toml(path: Path, what: str) -> dict[str, Any]:
+def _read(path: Path, what: str) -> dict[str, Any]:
     try:
-        with path.open("rb") as f:
-            return tomllib.load(f)
-    except tomllib.TOMLDecodeError as err:
-        raise RuleError(what, [f"not valid TOML: {err}"]) from err
+        data = read_yaml(path)
+    except yaml.YAMLError as err:
+        raise RuleError(what, [f"not valid YAML: {str(err).replace(chr(10), ' ')}"]) from err
     except OSError as err:
         raise RuleError(what, [f"can't read: {err.strerror}"]) from err
+    if data is None:
+        return {}
+    if not isinstance(data, dict):
+        raise RuleError(what, [f"expected a mapping at the top, got {type(data).__name__}"])
+    return data
 
 
-def _inputs(table: _Table | None) -> InputSpec | None:
-    if table is None:
-        return None
+def _inputs(value: Any, where: str, problems: list[str], template: str | None) -> InputSpec | None:
+    """``{tisr: J m-2, tsr: {units: J m-2, pattern: ...}}``, or just a list of names."""
+    if isinstance(value, list):
+        if not all(isinstance(v, str) for v in value):
+            problems.append(f"{where}: a list of inputs holds names (text)")
+            return None
+        value = dict.fromkeys(value)
+    table = _Table(value, where, problems)
     items = []
-    for name in table.data:
-        sub = table.table(name, required=True)
-        if sub is None:
+    for name, spec in table.data.items():
+        if not isinstance(name, str):
+            table._problem(str(name), f"input names are text; quote {name!r}")
             continue
-        variable = sub.get("variable", str, required=False)
-        units = sub.get("units", str, required=False)
-        pattern = sub.get("pattern", str, required=False)
+        variable = units = pattern = None
+        if isinstance(spec, str):
+            units = spec
+        elif isinstance(spec, dict):
+            sub = _Table(spec, table._path(name), problems)
+            variable = sub.get("variable", str, required=False)
+            units = sub.get("units", str, required=False)
+            pattern = sub.get("pattern", str, required=False)
+            sub.finish()
+        elif spec is not None:
+            hint = " (put it in quotes to keep it text)" if isinstance(spec, (int, float)) else ""
+            table._problem(
+                name,
+                f"expected units (text) or a mapping of units, pattern, variable; "
+                f"got {spec!r}{hint}",
+            )
+            continue
+        if pattern is None and template is not None:
+            pattern = template.replace("{variable}", re.escape(variable or name))
         if pattern is not None:
             try:
                 re.compile(pattern)
             except re.error as err:
-                sub._problem("pattern", f"not a valid regular expression: {err}")
-        sub.finish()
+                table._problem(name, f"pattern is not a valid regular expression: {err}")
         items.append(Input(name, variable or "", units, pattern))
-    if not items:
+    if not items and not problems:
         table._problem("", "a rule needs at least one input")
-        return None
-    return InputSpec(items)
+    return InputSpec(items) if items else None
 
 
 def _grid(table: _Table | None) -> Grid | None:
@@ -203,50 +224,68 @@ def _processing(table: _Table | None) -> Processing:
     )
 
 
+def _step_name(name: Any, where: str, problems: list[str]) -> bool:
+    if isinstance(name, str) and _STEP_NAME.fullmatch(name):
+        return True
+    problems.append(
+        f"{where}: {name!r} is not a step name "
+        "(a built-in like 'convert_units', or 'module:function')"
+    )
+    return False
+
+
 def _step_call(
     entry: Any, where: str, problems: list[str], position: int, fragment: str | None = None
 ) -> StepCall | None:
-    if not isinstance(entry, dict):
-        problems.append(f"{where}: expected a table, got {type(entry).__name__}")
+    """``name`` or ``{name: parameters}``; a step without parameters is just its name."""
+    if isinstance(entry, str):
+        if not _step_name(entry, where, problems):
+            return None
+        return StepCall(entry, {}, position, fragment)
+    if not isinstance(entry, dict) or len(entry) != 1:
+        got = f"{len(entry)} keys" if isinstance(entry, dict) else type(entry).__name__
+        problems.append(f"{where}: expected a step name or one 'name: parameters' entry, got {got}")
         return None
-    name = entry.get("step")
-    if name is None:
-        problems.append(f"{where}: no 'step' key")
+    (name, params), *_ = entry.items()
+    if not _step_name(name, where, problems):
         return None
-    if not isinstance(name, str) or not _STEP_NAME.fullmatch(name):
-        problems.append(
-            f"{where}.step: {name!r} is not a step name "
-            "(a built-in like 'convert_units', or 'module:function')"
-        )
+    if params is None:
+        params = {}
+    if not isinstance(params, dict):
+        problems.append(f"{where}.{name}: expected a mapping of parameters, got {params!r}")
         return None
-    params = {k: v for k, v in entry.items() if k != "step"}
     return StepCall(name, params, position, fragment)
 
 
-def _steps(top: _Table, fragments: Fragments | None) -> tuple[StepCall, ...]:
-    value = top.get("steps", list, required=True)
-    if value is None:
+def _steps(
+    value: Any, where: str, fragments: Fragments, problems: list[str], *, in_fragment: bool = False
+) -> tuple[StepCall, ...]:
+    if not isinstance(value, list):
+        problems.append(f"{where}: expected a list of steps, got {type(value).__name__}")
         return ()
     if not value:
-        top._problem("steps", "empty; a rule needs at least one step")
+        problems.append(f"{where}: empty; needs at least one step")
     calls: list[StepCall] = []
     for index, entry in enumerate(value, start=1):
-        where = f"steps[{index}]"
+        here = f"{where}[{index}]"
         if isinstance(entry, dict) and "use" in entry:
-            calls += _use(entry, where, fragments, top.problems, len(calls))
+            if in_fragment:
+                problems.append(f"{here}: a fragment can't use another fragment")
+            else:
+                calls += _use(entry, here, fragments, problems, len(calls))
             continue
-        call = _step_call(entry, where, top.problems, len(calls) + 1)
+        call = _step_call(entry, here, problems, len(calls) + 1)
         if call is not None:
             calls.append(call)
     return tuple(calls)
 
 
 def _use(
-    entry: dict, where: str, fragments: Fragments | None, problems: list[str], before: int
+    entry: dict, where: str, fragments: Fragments, problems: list[str], before: int
 ) -> list[StepCall]:
     """The steps of fragment ``entry["use"]``, numbered on from ``before``."""
     name = entry["use"]
-    others = sorted(k for k in entry if k != "use")
+    others = sorted(str(k) for k in entry if k != "use")
     if others:
         problems.append(
             f"{where}: 'use' takes no other keys, got {', '.join(others)} "
@@ -256,16 +295,16 @@ def _use(
     if not isinstance(name, str):
         problems.append(f"{where}.use: expected a fragment name, got {name!r}")
         return []
-    if fragments is None:
-        problems.append(
-            f"{where}.use: fragment {name!r}, but no fragments file is given "
-            "(run file: [rules] fragments)"
-        )
-        return []
     if name not in fragments.lists:
         hint = difflib.get_close_matches(name, list(fragments.lists), n=1)
-        known = f"did you mean {hint[0]!r}?" if hint else f"known: {', '.join(fragments.lists)}"
-        problems.append(f"{where}.use: no fragment {name!r} in {fragments.source}; {known}")
+        known = (
+            f"did you mean {hint[0]!r}?"
+            if hint
+            else f"known: {', '.join(fragments.lists)}"
+            if fragments.lists
+            else "the rule set defines no fragments"
+        )
+        problems.append(f"{where}.use: no fragment {name!r}; {known}")
         return []
     return [
         StepCall(c.name, c.params, before + i, name)
@@ -273,39 +312,17 @@ def _use(
     ]
 
 
-def load_fragments(path: str | Path) -> Fragments:
-    """Load a fragments file: named step lists that rules include with ``use = "name"``.
-
-    Each top-level key is a fragment, written like a rule's steps::
-
-        [[finish]]
-        step = "set_time_bounds"
-        [[finish]]
-        step = "set_time_midpoint"
-
-    Fragments hold steps only: no ``use`` inside a fragment.
-    """
-    path = Path(path)
-    data = _read_toml(path, f"fragments file {path}")
-    problems: list[str] = []
+def _fragments(table: _Table, source: Path) -> Fragments:
+    """``fragments: {finish: [set_time_bounds, ...]}``: steps only, no ``use`` inside."""
+    section = table.table("fragments", required=False)
     lists: dict[str, tuple[StepCall, ...]] = {}
-    for name, value in data.items():
-        if not isinstance(value, list) or not value:
-            problems.append(f"{name}: expected a list of steps ([[{name}]] tables)")
-            continue
-        calls = []
-        for index, entry in enumerate(value, start=1):
-            where = f"{name}[{index}]"
-            if isinstance(entry, dict) and "use" in entry:
-                problems.append(f"{where}: a fragment can't use another fragment")
-                continue
-            call = _step_call(entry, where, problems, index)
-            if call is not None:
-                calls.append(call)
-        lists[name] = tuple(calls)
-    if problems:
-        raise RuleError(f"fragments file {path}", problems)
-    return Fragments(lists, source=path)
+    if section is not None:
+        for name, value in section.data.items():
+            section.used.add(name)
+            lists[str(name)] = _steps(
+                value, section._path(str(name)), Fragments({}), table.problems, in_fragment=True
+            )
+    return Fragments(MappingProxyType(lists), source=source)
 
 
 def _variable(rule: _Table) -> VariableSpec | None:
@@ -319,68 +336,110 @@ def _variable(rule: _Table) -> VariableSpec | None:
         return None
 
 
-def load_rule(path: str | Path, fragments: Fragments | None = None) -> Rule:
-    """Load one rule file. Raises ``RuleError`` listing every problem.
+def _rule(
+    name: str,
+    table: _Table,
+    fragments: Fragments,
+    default_grid: dict[str, Any] | None,
+    template: str | None,
+    source: Path,
+) -> Rule | None:
+    problems = table.problems
+    variable = _variable(table)
+    table.used.add("inputs")
+    if "inputs" in table.data:
+        inputs = _inputs(table.data["inputs"], table._path("inputs"), problems, template)
+    else:
+        table._problem("inputs", "missing")
+        inputs = None
+    grid_data = {**(default_grid or {}), **(table.data.get("grid") or {})}
+    table.used.add("grid")
+    if not grid_data:
+        table._problem("grid", "missing (set it on the rule, or once at the top of the rule set)")
+        grid = None
+    else:
+        grid = _grid(_Table(grid_data, table._path("grid"), problems))
+    processing = _processing(table.table("processing", required=False))
+    table.used.add("steps")
+    if "steps" in table.data:
+        steps = _steps(table.data["steps"], table._path("steps"), fragments, problems)
+    else:
+        table._problem("steps", "missing")
+        steps = ()
+    table.finish()
+    if variable is None or inputs is None or grid is None:
+        return None
+    return Rule(name, variable, inputs, grid, processing, steps, source=source)
 
-    ``fragments`` resolves ``use = "name"`` entries in the step list; the rule then holds the
-    full list, each step marked with the fragment it came from.
-    """
+
+def _rule_set(top: _Table, source: Path) -> RuleSet:
+    """The ``grid``, ``input_pattern``, ``fragments`` and ``rules`` keys of ``top``."""
+    problems = top.problems
+    template = top.get("input_pattern", str, required=False)
+    if template is not None and "{variable}" not in template:
+        top._problem("input_pattern", "must contain {variable}, where each input's name goes")
+        template = None
+    grid_table = top.table("grid", required=False)
+    default_grid = None if grid_table is None else dict(grid_table.data)
+    fragments = _fragments(top, source)
+    rules_table = top.table("rules", required=False)
+    rules: dict[str, Rule] = {}
+    if rules_table is not None:
+        for key, value in rules_table.data.items():
+            rules_table.used.add(key)
+            if not isinstance(key, str):
+                rules_table._problem(str(key), f"rule names are text; quote {key!r}")
+                continue
+            rule = _rule(
+                key,
+                _Table(value, rules_table._path(key), problems),
+                fragments,
+                default_grid,
+                template,
+                source,
+            )
+            if rule is not None:
+                rules[key] = rule
+    return RuleSet(MappingProxyType(rules), fragments, source)
+
+
+def load_rule_set(path: str | Path) -> RuleSet:
+    """Load a rule set file. Raises ``RuleError`` listing every problem."""
     path = Path(path)
-    data = _read_toml(path, f"rule file {path}")
+    what = f"rule set {path}"
     problems: list[str] = []
-    top = _Table(data, "", problems)
-    rule_table = top.table("rule", required=True)
-    name = rule_table.get("name", str, required=True) if rule_table else None
-    variable = _variable(rule_table) if rule_table else None
-    if rule_table:
-        rule_table.finish()
-    inputs = _inputs(top.table("inputs", required=True))
-    grid = _grid(top.table("grid", required=True))
-    processing = _processing(top.table("processing", required=False))
-    steps = _steps(top, fragments)
+    top = _Table(_read(path, what), "", problems)
+    rule_set = _rule_set(top, path)
     top.finish()
-    what = f"rule {name!r} ({path})" if name else f"rule file {path}"
     if problems:
         raise RuleError(what, problems)
-    assert name and variable and inputs and grid
-    return Rule(name, variable, inputs, grid, processing, steps, source=path)
+    return rule_set
 
 
-def load_rules(
-    directory: str | Path, pattern: str = "*.toml", fragments: Fragments | None = None
-) -> list[Rule]:
-    """Load every rule file in ``directory`` (sorted by name). Rule names must be unique.
+def load_rule(path: str | Path, name: str) -> Rule:
+    """One rule of a rule set file (or of a run file that holds its rules)."""
+    path = Path(path)
+    rules = load_run(path).rules if _is_run_file(path) else load_rule_set(path).rules
+    if name not in rules:
+        raise RuleError(f"rule set {path}", [_unknown_rules([name], list(rules))[0]])
+    return rules[name]
 
-    Files that fail are all reported together.
-    """
-    directory = Path(directory)
-    rules, problems = [], []
-    for path in sorted(directory.glob(pattern)):
-        try:
-            rules.append(load_rule(path, fragments))
-        except RuleError as err:
-            problems.append(str(err))
-    seen: dict[str, Path | None] = {}
-    for rule in rules:
-        if rule.name in seen:
-            problems.append(
-                f"rule {rule.name!r} defined twice: {seen[rule.name]} and {rule.source}"
-            )
-        seen[rule.name] = rule.source
-    if problems:
-        raise RuleError(f"rules in {directory}", problems)
-    return rules
+
+def _is_run_file(path: Path) -> bool:
+    try:
+        return "identity" in read_yaml(path)
+    except OSError, yaml.YAMLError, TypeError:
+        return False
 
 
 _IDENTITY_FIELDS = ("activity_id", "institution_id", "source_id", "experiment_id", "variant_label")
 
 
 def load_run(path: str | Path) -> RunConfig:
-    """Load a run file: what all rules of a run share."""
+    """Load a run file: what all rules of a run share, and the rules themselves."""
     path = Path(path)
-    data = _read_toml(path, f"run file {path}")
     problems: list[str] = []
-    top = _Table(data, "", problems)
+    top = _Table(_read(path, f"run file {path}"), "", problems)
     table = top.table("identity", required=True)
     identity = None
     if table is not None:
@@ -413,20 +472,13 @@ def load_run(path: str | Path) -> RunConfig:
             if not config_path.is_file():
                 model_table._problem("finished_config", f"no file {config_path}")
         model = ModelSetup(accumulation_period=period, finished_config=config_path)
-    fragments = None
-    rules_table = top.table("rules", required=False)
-    if rules_table is not None:
-        fragments_file = rules_table.get("fragments", str, required=False)
-        rules_table.finish()
-        if fragments_file:
-            fragments_path = path.parent / fragments_file
-            if not fragments_path.is_file():
-                rules_table._problem("fragments", f"no file {fragments_path}")
-            else:
-                try:
-                    fragments = load_fragments(fragments_path)
-                except RuleError as err:
-                    problems.extend(str(err).splitlines())
+    rule_set = _run_rule_set(top, path, problems)
+    select = top.get("select", list, required=False)
+    if select is not None and not all(isinstance(n, str) for n in select):
+        top._problem("select", f"expected a list of rule names, got {select!r}")
+        select = None
+    elif select is not None and rule_set is not None:
+        problems += [f"select: {m}" for m in _unknown_rules(select, list(rule_set.rules))]
     input_dir, years, units_table = _input_table(top.table("input", required=False), path.parent)
     output_root, time_units = None, None
     output = top.table("output", required=False)
@@ -442,7 +494,9 @@ def load_run(path: str | Path) -> RunConfig:
     return RunConfig(
         identity,
         model=model,
-        fragments=fragments,
+        rules=rule_set.rules if rule_set else MappingProxyType({}),
+        fragments=rule_set.fragments if rule_set else None,
+        select=tuple(select) if select is not None else None,
         input_dir=input_dir,
         years=years,
         units_table=units_table,
@@ -450,6 +504,50 @@ def load_run(path: str | Path) -> RunConfig:
         time_units=time_units or RunConfig.time_units,
         source=path,
     )
+
+
+def _run_rule_set(top: _Table, path: Path, problems: list[str]) -> RuleSet | None:
+    """The run file's rule set: in the file named by ``rule_set``, or written inline."""
+    named = top.get("rule_set", str, required=False)
+    inline = [k for k in _RULE_SET_KEYS if k in top.data]
+    if named is not None and inline:
+        top.used.update(inline)
+        top._problem(
+            "rule_set",
+            f"give either a rule set file or the rule set inline, not both ({', '.join(inline)})",
+        )
+        return None
+    if named is not None:
+        rule_set_path = path.parent / named
+        if not rule_set_path.is_file():
+            top._problem("rule_set", f"no file {rule_set_path}")
+            return None
+        try:
+            return load_rule_set(rule_set_path)
+        except RuleError as err:
+            problems.extend(str(err).splitlines())
+            return None
+    return _rule_set(top, path) if inline else None
+
+
+def _unknown_rules(names: list[str], known: list[str]) -> list[str]:
+    out = []
+    for name in names:
+        if name in known:
+            continue
+        close = difflib.get_close_matches(name, known, n=1)
+        hint = f"did you mean {close[0]!r}?" if close else f"known: {', '.join(known)}"
+        out.append(f"no rule {name!r}; {hint}")
+    return out
+
+
+def pick_rules(config: RunConfig, names: list[str] | None = None) -> list[Rule]:
+    """The rules to run: those named, else the run file's ``select``, else all of them."""
+    chosen = list(names) if names else list(config.select or config.rules)
+    problems = _unknown_rules(chosen, list(config.rules))
+    if problems:
+        raise RuleError(f"run file {config.source}", problems)
+    return [config.rules[n] for n in chosen]
 
 
 def _input_table(

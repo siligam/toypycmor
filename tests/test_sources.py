@@ -19,19 +19,15 @@ RSUT_STEMS = ("atm_remapped_1m_tisr_1m", "atm_remapped_1m_tsr_1m")
 
 
 def tas_contract_from_rule():
-    from conftest import EXAMPLES, FRAGMENTS, IDENTITY, MODEL
+    from conftest import IDENTITY, MODEL, RULES
 
-    from toypycmor.rules import load_rule
-
-    return load_rule(EXAMPLES / "rules" / "tas.toml", FRAGMENTS).contract(IDENTITY, MODEL)
+    return RULES["tas"].contract(IDENTITY, MODEL)
 
 
 def rsut_contract_from_rule():
-    from conftest import EXAMPLES, FRAGMENTS, IDENTITY, MODEL
+    from conftest import IDENTITY, MODEL, RULES
 
-    from toypycmor.rules import load_rule
-
-    return load_rule(EXAMPLES / "rules" / "rsut.toml", FRAGMENTS).contract(IDENTITY, MODEL)
+    return RULES["rsut"].contract(IDENTITY, MODEL)
 
 
 def test_opens_lazily_and_keeps_only_the_variable(xios_files):
@@ -49,11 +45,9 @@ def test_opens_lazily_and_keeps_only_the_variable(xios_files):
 
 
 def daily_tas_contract_from_rule():
-    from conftest import EXAMPLES, FRAGMENTS, IDENTITY, MODEL
+    from conftest import IDENTITY, MODEL, RULES
 
-    from toypycmor.rules import load_rule
-
-    rule = load_rule(EXAMPLES / "rules" / "tas_from_daily.toml", FRAGMENTS)
+    rule = RULES["tas_from_daily"]
     return rule.contract(IDENTITY, MODEL)
 
 

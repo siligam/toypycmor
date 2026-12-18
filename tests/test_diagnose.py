@@ -4,14 +4,14 @@ import dataclasses
 import sys
 
 import pytest
-from conftest import EXAMPLES, FRAGMENTS, IDENTITY, MODEL
+from conftest import EXAMPLES, IDENTITY, MODEL, RULES, write_run
 
 from toypycmor.cli import main
 from toypycmor.contract import ModelSetup
 from toypycmor.diagnose import Status, diagnose
-from toypycmor.rules import RunConfig, load_rule
+from toypycmor.rules import RunConfig
 
-RSUT = load_rule(EXAMPLES / "rules" / "rsut.toml", FRAGMENTS)
+RSUT = RULES["rsut"]
 TISR, TSR = "atm_remapped_1m_tisr_1m", "atm_remapped_1m_tsr_1m"
 
 
@@ -91,7 +91,7 @@ def test_a_run_problem_names_the_step(xios_files):
 @pytest.mark.usefixtures("awiesm3_steps")
 def test_a_step_the_rule_wrote_that_changed_nothing(xios_files):
     xios_files("atm_remapped_1m_2t_1m", {"2t": "K"})
-    tas = load_rule(EXAMPLES / "rules" / "tas.toml", FRAGMENTS)
+    tas = RULES["tas"]
     found = diagnose(tas, config(xios_files))
     assert found.ok, str(found)
     # 2t is already in K. set_time_midpoint changes nothing either, but it comes from the shared
@@ -103,7 +103,7 @@ def test_a_step_the_rule_wrote_that_changed_nothing(xios_files):
 @pytest.mark.usefixtures("awiesm3_steps")
 def test_the_chunk_hints(xios_files):
     xios_files("atm_remapped_1m_2t_1m", {"2t": "K"})
-    tas = load_rule(EXAMPLES / "rules" / "tas.toml", FRAGMENTS)
+    tas = RULES["tas"]
     found = diagnose(tas, config(xios_files))
     assert found.chunks is not None
     assert found.chunks.inputs_per_chunk == 1  # one file per year, one chunk per file
@@ -127,16 +127,8 @@ def test_a_failed_run_suggests_a_move_that_works(xios_files):
 
 
 def _run_file(tmp_path, xios_files):
-    path = tmp_path / "run.toml"
-    path.write_text(
-        (EXAMPLES / "run.toml")
-        .read_text()
-        .split("\n[input]")[0]
-        .replace('"steps.toml"', f'"{EXAMPLES / "steps.toml"}"')
-        + f'\n[input]\ndirectory = "{xios_files.directory}"\nunits = "awiesm3.units:XIOS"\n'
-        + '\n[output]\nroot = "cmor"\n'
-    )
-    return path
+    inputs = {"directory": str(xios_files.directory), "units": "awiesm3.units:XIOS"}
+    return write_run(tmp_path, input=inputs, output={"root": "cmor"})
 
 
 def test_command_line(xios_files, tmp_path, monkeypatch, capsys):
@@ -146,7 +138,7 @@ def test_command_line(xios_files, tmp_path, monkeypatch, capsys):
     run_file = _run_file(tmp_path, xios_files)
     # The model modules sit next to the example run file, not this one.
     monkeypatch.syspath_prepend(str(EXAMPLES))
-    rule = str(EXAMPLES / "rules" / "rsut.toml")
+    rule = "rsut"
     assert main(["diagnose", str(run_file), rule]) == 0
     assert "run        ok" in capsys.readouterr().out
     assert main(["cmorize", str(run_file), rule, "--version", "v20261214"]) == 0
@@ -154,14 +146,16 @@ def test_command_line(xios_files, tmp_path, monkeypatch, capsys):
     assert written.startswith("rsut: ") and written.endswith("_200001-200112.nc")
     assert main(["cmorize", str(run_file), rule, "--version", "v20261214"]) == 1
     assert "rsut: FAILED" in capsys.readouterr().err  # exists already; --overwrite to replace
-    assert main(["diagnose", str(run_file), str(EXAMPLES / "rules" / "tas.toml")]) == 1
+    assert main(["diagnose", str(run_file), "tas"]) == 1  # no tas files here
+    assert main(["diagnose", str(run_file), "rsutt"]) == 1
+    assert "no rule 'rsutt'; did you mean 'rsut'?" in capsys.readouterr().err
 
 
 def test_two_rules_for_one_output_are_refused_up_front(xios_files, tmp_path, capsys):
     run_file = _run_file(tmp_path, xios_files)
-    rules = str(EXAMPLES / "rules")  # tas and tas_from_daily both write tas monthly
-    assert main(["cmorize", str(run_file), rules]) == 1
+    # tas and tas_from_daily both write tas monthly
+    assert main(["cmorize", str(run_file), "tas", "tas_from_daily"]) == 1
     assert capsys.readouterr().err == (
-        "rules tas, tas_from_daily all write atmos.tas.tavg-h2m-hxy-u.mon.glb; pick one\n"
+        "rules tas, tas_from_daily all write atmos.tas.tavg-h2m-hxy-u.mon.glb; name one of them\n"
     )
     assert not (tmp_path / "cmor").exists()

@@ -1,0 +1,64 @@
+# What stays the same for a model setup: the grid, how the model names its files, shared step
+# lists, and the rules. pycmor: awi-esm3-lr-variables/core_atm/cmip7_awiesm3-lr_core_atm.yaml.
+
+grid:   # regular 400 x 192 (0.9 x 0.9375 degree), as in AWI production
+  label: g271
+  description: OpenIFS TCO95 interpolated by XIOS to 400 longitude x 192 latitude points
+
+# Where an input's files are: {variable} is the input's name. Some inputs say their own.
+input_pattern: 'atm_remapped_1m_{variable}_1m_\d{4}-\d{4}\.nc$'
+
+fragments:
+  # Everything after the output variable exists in its final units and time resolution:
+  # bounds, coordinates and attributes, all from the CMIP7 table entry. set_scalar_coordinates
+  # does nothing for variables without scalar coordinates (rsut, ta), so one list fits all.
+  finish:
+    - set_time_bounds
+    - set_time_midpoint
+    - set_spatial_bounds
+    - set_scalar_coordinates
+    - set_coordinate_attributes
+    - set_variable_attributes
+
+rules:
+  tas:   # near-surface air temperature from OpenIFS 2t, already monthly from XIOS
+    compound_name: atmos.tas.tavg-h2m-hxy-u.mon.glb
+    inputs: {2t: K}
+    steps:
+      - awiesm3.steps:xios_time
+      - rename_to_output
+      - convert_units
+      - use: finish
+
+  rsut:   # TOA outgoing shortwave: incoming minus net, de-accumulated from J m-2 per hour to W m-2
+    compound_name: atmos.rsut.tavg-u-hxy-u.mon.glb
+    inputs: {tisr: J m-2, tsr: J m-2}
+    steps:
+      # Combine first: until then there is no output variable whose dimensions could be checked.
+      - linear_combination: {tisr: 1, tsr: -1}
+      - awiesm3.steps:xios_time
+      - deaccumulate        # over the run file's accumulation_period
+      - convert_units
+      - use: finish
+
+  ta:   # air temperature on the 19 standard pressure levels
+    compound_name: atmos.ta.tavg-p19-hxy-air.mon.glb
+    inputs:
+      t: {units: K, pattern: 'atm_remapped_1m_pl_t_1m_pl_\d{4}-\d{4}\.nc$'}
+    steps:
+      - awiesm3.steps:xios_time
+      - rename_to_output
+      - select_pressure_levels
+      - use: finish
+
+  tas_from_daily:   # monthly tas from daily 2t: a real time mean, which replaces the time axis
+    # Not an AWI rule (their tas is monthly from XIOS); here to test a step that breaks checks
+    # on purpose.
+    compound_name: atmos.tas.tavg-h2m-hxy-u.mon.glb
+    inputs:
+      2t: {units: K, pattern: 'atm_remapped_1d_2t_1d_\d{4}-\d{4}\.nc$'}
+    steps:
+      - awiesm3.steps:xios_time
+      - rename_to_output
+      - time_mean
+      - use: finish

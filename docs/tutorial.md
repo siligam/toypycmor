@@ -1,7 +1,7 @@
 # Tutorial: AWI-ESM3 output to CMIP7
 
 This walks through the AWI-ESM3 example in `examples/awiesm3/` with synthetic data: a run file,
-rules, a model step, and the two commands `diagnose` and `cmorize`.
+a rule set, a model step, and the two commands `diagnose` and `cmorize`.
 
 To go through the same example one cell at a time, with each step and its checks shown in turn,
 open the notebook `examples/awiesm3/tutorial.ipynb` (from the repository root):
@@ -28,42 +28,38 @@ on purpose.
 
 ```
 examples/awiesm3/
-  run.toml            what all rules of the run share
-  steps.toml          shared step lists (fragments) the rules include
-  rules/tas.toml      one output variable each
-  rules/rsut.toml
-  rules/ta.toml
-  rules/tas_from_daily.toml
+  run.yaml            what changes with every run: who made the data, where the files are
+  rules.yaml          what stays the same for the model setup: grid, file names, shared steps, rules
   awiesm3/steps.py    model step xios_time
   awiesm3/units.py    units of XIOS variables that come without them
 ```
 
-**The run file** holds what is the same for every rule: who made the data, how the model wrote
-it, and where files are.
+**The run file** holds what is particular to one run: who made the data, how the model wrote
+it, where the files are, and which rule set to use.
 
-```toml
-[identity]
-activity_id = "CMIP"
-institution_id = "AWI"
-source_id = "AWI-ESM3-5-2-cc-LR"
-experiment_id = "piControl"
-variant_label = "r1i1p1f1"
-nominal_resolution = "100 km"
-license_id = "CC-BY-4.0"
+```yaml
+identity:
+  activity_id: CMIP
+  institution_id: AWI
+  source_id: AWI-ESM3-5-2-cc-LR
+  experiment_id: piControl
+  variant_label: r1i1p1f1
+  nominal_resolution: 100 km
+  license_id: CC-BY-4.0
 
-[rules]
-fragments = "steps.toml"
+model:
+  accumulation_period: 1 hour    # LR: TSTEP=3600, output every step
+  # finished_config: path/to/config/pi_finished_config.yaml   # optional: warns if the period disagrees
 
-[model]
-accumulation_period = "1 hour"   # LR: TSTEP=3600, output every step
-# finished_config = "path/to/config/pi_finished_config.yaml"   # optional: warns if the period disagrees
+input:
+  directory: demo/outdata
+  units: awiesm3.units:XIOS
 
-[input]
-directory = "demo/outdata"
-units = "awiesm3.units:XIOS"
+output:
+  root: demo/cmorized
 
-[output]
-root = "demo/cmorized"
+rule_set: rules.yaml
+select: [tas, rsut, ta]          # the rules to run when none are named
 ```
 
 `accumulation_period` is how long the model accumulates radiation and precipitation before each
@@ -73,57 +69,72 @@ to the run's esm-tools `finished_config.yaml`, `diagnose` and `cmorize` compare 
 `oifs.time_step * oifs.output_step_freq` from that file and warn if they differ. The run file's
 value is still the one used.
 
-**A rule** is one output variable: its CMIP7 compound name, its named inputs with the units
-expected of them, the grid, and the steps in order.
+A run file may also hold the rule set itself (`grid`, `input_pattern`, `fragments` and `rules`
+written in it instead of `rule_set`). That suits a small, self-contained example; a separate rule
+set is better once the same rules serve several experiments.
 
-```toml
-[rule]
-name = "rsut"
-compound_name = "atmos.rsut.tavg-u-hxy-u.mon.glb"
+**The rule set** is what stays the same for the model setup: the grid, how the model names its
+files, shared step lists and the rules.
 
-[inputs.tisr]
-units = "J m-2"
-pattern = 'atm_remapped_1m_tisr_1m_\d{4}-\d{4}\.nc$'
+```yaml
+grid:
+  label: g271
+  description: OpenIFS TCO95 interpolated by XIOS to 400 longitude x 192 latitude points
 
-[inputs.tsr]
-units = "J m-2"
-pattern = 'atm_remapped_1m_tsr_1m_\d{4}-\d{4}\.nc$'
+input_pattern: 'atm_remapped_1m_{variable}_1m_\d{4}-\d{4}\.nc$'   # {variable}: the input's name
 
-[grid]
-label = "g271"
-
-[[steps]]
-step = "linear_combination"
-terms = [{ input = "tisr", factor = 1 }, { input = "tsr", factor = -1 }]
-[[steps]]
-step = "awiesm3.steps:xios_time"
-[[steps]]
-step = "deaccumulate"
-[[steps]]
-step = "convert_units"
-[[steps]]
-use = "finish"
+fragments:
+  finish: [set_time_bounds, set_time_midpoint, set_spatial_bounds,
+           set_scalar_coordinates, set_coordinate_attributes, set_variable_attributes]
 ```
+
+**A rule** is one output variable: its CMIP7 compound name, its named inputs with the units
+expected of them, and the steps in order. The grid and the file names come from the rule set.
+
+```yaml
+rules:
+  rsut:
+    compound_name: atmos.rsut.tavg-u-hxy-u.mon.glb
+    inputs: {tisr: J m-2, tsr: J m-2}
+    steps:
+      - linear_combination: {tisr: 1, tsr: -1}
+      - awiesm3.steps:xios_time
+      - deaccumulate
+      - convert_units
+      - use: finish
+```
+
+A step is written as its name, or as `name: parameters` when it has any. An input that doesn't
+follow the file-name template says its own pattern:
+`t: {units: K, pattern: 'atm_remapped_1m_pl_t_1m_pl_\d{4}-\d{4}\.nc$'}`. A rule can also give its
+own `grid`, which replaces the rule set's for that rule.
+
+`linear_combination` takes its terms as a mapping of input to factor, so `{tisr: 1, tsr: -1}` is
+tisr minus tsr. The result is in the first input's units, which is why the order matters.
 
 Everything else about the output (units, standard name, cell methods, dimensions, the 19
 pressure levels of `ta`) comes from the CMIP7 tables by the compound name. The rule doesn't
 repeat it.
 
-`use = "finish"` includes the fragment `finish` from `steps.toml` at that point: time and
-spatial bounds, scalar coordinates, coordinate and variable attributes, the same for all four
-rules. A fragment is used as it is. Anything that differs per rule (the terms above, the
-pressure levels of `ta`) stays in the rule, and a rule that needs a different ending writes its
-steps out. In the step record and the file's `history`, steps from a fragment carry its name
-(`5 set_time_bounds (finish)`).
+`use: finish` includes the fragment `finish` at that point: time and spatial bounds, scalar
+coordinates, coordinate and variable attributes, the same for all four rules. A fragment is used
+as it is. Anything that differs per rule (the terms above, the pressure levels of `ta`) stays in
+the rule, and a rule that needs a different ending writes its steps out. In the step record and
+the file's `history`, steps from a fragment carry its name (`5 set_time_bounds (finish)`).
 
 `awiesm3.steps:xios_time` is a model step: an ordinary function in an ordinary module, named
 `module:function`. The command puts the run file's directory on the Python path, so modules next
 to it are found.
 
+**YAML, strictly.** A value is text unless it is plainly a number or `true`/`false`: `no`, `off`,
+`1:30` and `2000-01-01` stay text, and a repeated key is an error. Units that look like numbers
+need quotes (`'1'`), as do values starting with `%` or `*`. A field of the wrong type is refused
+with a hint, for instance `units: 1` ("put it in quotes to keep it text").
+
 ## Diagnose before writing
 
 ```sh
-uv run toypycmor diagnose run.toml rules/rsut.toml
+uv run toypycmor diagnose run.yaml rsut
 ```
 
 ```
@@ -214,79 +225,72 @@ show up together.
 ## Write
 
 ```sh
-uv run toypycmor cmorize run.toml rules
+uv run toypycmor cmorize run.yaml
 ```
 
 ```
-rules tas, tas_from_daily all write atmos.tas.tavg-h2m-hxy-u.mon.glb; pick one
-```
-
-The example has two ways to make monthly `tas`: from monthly input, and as a mean of daily
-input. They would write the same file, so the run is refused before anything is read. Pick one:
-
-```sh
-uv run toypycmor cmorize run.toml rules/tas.toml rules/rsut.toml rules/ta.toml
-```
-
-```
-tas: demo/cmorized/MIP-DRS7/CMIP7/CMIP/AWI/AWI-ESM3-5-2-cc-LR/piControl/r1i1p1f1/glb/mon/tas/tavg-h2m-hxy-u/g271/v20261214/tas_tavg-h2m-hxy-u_mon_glb_g271_AWI-ESM3-5-2-cc-LR_piControl_r1i1p1f1_200001-200112.nc
+tas: demo/cmorized/MIP-DRS7/CMIP7/CMIP/AWI/AWI-ESM3-5-2-cc-LR/piControl/r1i1p1f1/glb/mon/tas/tavg-h2m-hxy-u/g271/v20261218/tas_tavg-h2m-hxy-u_mon_glb_g271_AWI-ESM3-5-2-cc-LR_piControl_r1i1p1f1_200001-200112.nc
 rsut: demo/cmorized/.../rsut_tavg-u-hxy-u_mon_glb_g271_AWI-ESM3-5-2-cc-LR_piControl_r1i1p1f1_200001-200112.nc
 ta: demo/cmorized/.../ta_tavg-p19-hxy-air_mon_glb_g271_AWI-ESM3-5-2-cc-LR_piControl_r1i1p1f1_200001-200112.nc
 ```
 
-Directory and file names come from esgvoc's CMIP7 DRS (the `v2026…` directory is the date of the run). Each file is written to a hidden
-temporary name, opened again, and checked: every output check plus the global attributes
-against esgvoc. Only then is it renamed into place. An existing file is not replaced unless
-`--overwrite` is given.
+With no rule names it runs the rules the run file selects (`select:`), or all of them if there is
+no `select`. Name rules to run others: `cmorize run.yaml rsut ta`.
+
+The example has two ways to make monthly `tas`: from monthly input (`tas`), and as a mean of
+daily input (`tas_from_daily`). They would write the same file, so asking for both is refused
+before anything is read:
+
+```sh
+uv run toypycmor cmorize run.yaml tas tas_from_daily
+```
+
+```
+rules tas, tas_from_daily all write atmos.tas.tavg-h2m-hxy-u.mon.glb; name one of them
+```
+
+Directory and file names come from esgvoc's CMIP7 DRS (the `v2026…` directory is the date of the
+run). Each file is written to a hidden temporary name, opened again, and checked: every output
+check plus the global attributes against esgvoc. Only then is it renamed into place. An existing
+file is not replaced unless `--overwrite` is given.
 
 In the written `rsut`, the units are `W m-2`, the calendar is the input's `gregorian`, each
 file has its own `tracking_id`, and `history` lists the steps that ran.
 
 ## Writing your own rule
 
-Start from the closest example and change four things: the name, the compound name, the input
-variable with its file pattern, and the steps. For near-surface skin temperature from the OpenIFS
-variable `skt`, copy `rules/tas.toml`:
+Add an entry to `rules:` and change four things from the closest example: the name, the compound
+name, the input variable, and the steps. For near-surface skin temperature from the OpenIFS
+variable `skt`:
 
-```toml
-[rule]
-name = "ts"
-compound_name = "atmos.ts.tavg-u-hxy-u.mon.glb"
-
-[inputs.skt]
-units = "K"
-pattern = 'atm_remapped_1m_skt_1m_\d{4}-\d{4}\.nc$'
-
-[grid]
-label = "g271"
-
-[[steps]]
-step = "awiesm3.steps:xios_time"
-[[steps]]
-step = "rename_to_output"
-input = "skt"
-[[steps]]
-use = "finish"
+```yaml
+rules:
+  ts:
+    compound_name: atmos.ts.tavg-u-hxy-u.mon.glb
+    inputs: {skt: K}
+    steps:
+      - awiesm3.steps:xios_time
+      - rename_to_output
+      - use: finish
 ```
 
-Then run `diagnose` on it. The compound name is looked up in the CMIP7 tables, so a typo is
-refused with a suggestion, and everything about the output (units, standard name, cell methods,
-dimensions) comes from the table entry. If the input is in other units than the table's, add
-`convert_units`; if you leave out a step the data needs, `diagnose` names it.
+The input's file name comes from `input_pattern`, and the grid from the top of the rule set.
+Then run `diagnose` on it (`uv run toypycmor diagnose run.yaml ts`). The compound name is looked
+up in the CMIP7 tables, so a typo is refused with a suggestion, and everything about the output
+(units, standard name, cell methods, dimensions) comes from the table entry. If the input is in
+other units than the table's, add `convert_units`; if you leave out a step the data needs,
+`diagnose` names it. `rename_to_output` needs no `input:` when the rule has one input.
 
 Some conversions need a physical constant, which no units conversion can supply. `scale_by`
 takes the constant with its units, so the rule shows it and the units follow from it. Daily
 precipitation of liquid water in `m s-1` becomes `kg m-2 s-1` like this:
 
-```toml
-[[steps]]
-step = "scale_by"
-multiply_by = "1000 kg m-3"    # water density
-[[steps]]
-step = "convert_units"
+```yaml
+      - scale_by: {multiply_by: 1000 kg m-3}    # water density
+      - convert_units
 ```
 
-Geopotential in `m2 s-2` becomes height in `m` with `divide_by = "9.80665 m s-2"`.
+Geopotential in `m2 s-2` becomes height in `m` with `scale_by: {divide_by: 9.80665 m s-2}`.
 [examples/pycmor-core-atm](../examples/pycmor-core-atm/README.md) has 29 more rules, converted
 from pycmor's AWI-ESM3 LR rules.
 
@@ -294,8 +298,8 @@ from pycmor's AWI-ESM3 LR rules.
 
 | Step | What it does |
 |---|---|
-| `rename_to_output` | rename an input variable to the output name (`2t` to `tas`) |
-| `linear_combination` | output = sum of factor × input; the inputs are dropped |
+| `rename_to_output` | rename an input variable to the output name (`2t` to `tas`); `input:` only if the rule has several |
+| `linear_combination` | output = sum of factor × input, written `{tisr: 1, tsr: -1}`; the inputs are dropped |
 | `deaccumulate` | divide an accumulated amount by the accumulation period: a rate |
 | `scale_by` | multiply or divide by a constant with units (`multiply_by`, `divide_by`) |
 | `convert_units` | convert to the table's units, spelled as the table spells them |
@@ -307,19 +311,19 @@ from pycmor's AWI-ESM3 LR rules.
 | `set_coordinate_attributes`, `set_variable_attributes` | CF attributes from the table |
 
 The last five only describe the data and belong at the end; the fragment `finish` in
-`steps.toml` lists them.
+`rules.yaml` lists them.
 
 ## From Python
 
 The same, step by step:
 
 ```python
-from toypycmor.rules import load_rule, load_run
+from toypycmor.rules import load_run
 from toypycmor.diagnose import diagnose
 from toypycmor.cmorize import cmorize
 
-run = load_run("run.toml")
-rule = load_rule("rules/rsut.toml", run.fragments)
+run = load_run("run.yaml")  # also loads its rule set
+rule = run.rules["rsut"]
 print(diagnose(rule, run))
 written = cmorize(rule, run)
 ```

@@ -50,50 +50,52 @@ written file again. Reading and writing live at the edges.
 
 ## Rules
 
-One rule makes one output variable, from one or more named inputs. One rule per TOML file. A file is checked
-field by field when it's loaded: unknown keys are errors (with "did you mean"), and every problem of a file is
-reported at once, naming the file, the rule and the field (`inputs.tisr.unit: unknown key; did you mean 'units'?`).
-The examples are in `examples/awiesm3/`.
+One rule makes one output variable, from one or more named inputs. Rules are YAML, in two kinds of file:
 
-```toml
-[rule]
-name = "rsut"
-compound_name = "atmos.rsut.tavg-u-hxy-u.mon.glb"
+- A **rule set** holds what stays the same for a model setup: the `grid`, an `input_pattern` (the model's file
+  names with `{variable}` where the input's name goes), the `fragments`, and the `rules`, a mapping from rule name
+  to rule.
+- A **run file** holds what changes with every run: the identity (activity, source, experiment, variant), the
+  model facts (`accumulation_period`, optional `finished_config`), `input`, `output`, the name of its `rule_set`
+  file, and optionally `select`, the rules to run when none are named. A run file may hold the rule set inline
+  instead (`grid`, `rules`, ...); naming a file and writing one inline is an error.
 
-[inputs.tisr]
-pattern = 'atm_remapped_1m_tisr_1m_\d{4}-\d{4}\.nc$'
-units = "J m-2"
+A file is checked field by field when it's loaded: unknown keys are errors (with "did you mean"), and every
+problem of a file is reported at once, naming the file, the rule and the field
+(`rules.rsut.inputs.tisr.unit: unknown key; did you mean 'units'?`). The examples are in `examples/awiesm3/`.
 
-[inputs.tsr]
-pattern = 'atm_remapped_1m_tsr_1m_\d{4}-\d{4}\.nc$'
-units = "J m-2"
-
-[grid]
-type = "regular"                # optional: the only type there is for now
-label = "g271"
-description = "OpenIFS TCO95 interpolated by XIOS to 400 x 192"
-
-[[steps]]
-step = "linear_combination"
-terms = [{ input = "tisr", factor = 1 }, { input = "tsr", factor = -1 }]
-[[steps]]
-step = "awiesm3.steps:xios_time"    # model step: module:function, no registry overlay
-[[steps]]
-step = "deaccumulate"               # J m-2 -> J m-2 s-1 over the run's accumulation period
-[[steps]]
-step = "convert_units"              # J m-2 s-1 -> W m-2, spelled as the table spells it
-[[steps]]
-use = "finish"                      # shared fragment: bounds, coordinates, attributes
+```yaml
+rules:
+  rsut:
+    compound_name: atmos.rsut.tavg-u-hxy-u.mon.glb
+    inputs: {tisr: J m-2, tsr: J m-2}     # name: units; files come from input_pattern
+    steps:
+      - linear_combination: {tisr: 1, tsr: -1}   # input: factor; the first input's units are the result's
+      - awiesm3.steps:xios_time      # model step: module:function, no registry overlay
+      - deaccumulate                 # J m-2 -> J m-2 s-1 over the run's accumulation period
+      - convert_units                # J m-2 s-1 -> W m-2, spelled as the table spells it
+      - use: finish                  # shared fragment: bounds, coordinates, attributes
 ```
 
-The experiment identity (activity, source, experiment, variant) comes from a separate run file (`[identity]`),
-shared by all rules of a run. Several outputs from the same input (tas monthly, daily, max) are several rules.
+An input is `name: units`, or `name: {units, pattern, variable}` when its files don't follow the template, or a
+bare name in a list (`inputs: [2t]`) when its units are left to the files. A rule's own `grid` replaces the
+rule set's. A step is its name, or `name: parameters` when it has any. `rename_to_output` needs no `input:` when
+the rule has one input.
+
+The files are read as YAML 1.2's core scalars, strictly: only `true` and `false` are booleans (`no` and `off` stay
+text), `1:30` and `2000-01-01` stay text, and a repeated key is an error rather than a silent overwrite. A value of
+the wrong type is refused with a hint (`units: 1`: put it in quotes to keep it text). TOML was the first format;
+it was dropped because a list of steps as `[[steps]]` tables repeated a key for every step, and one rule per
+file scattered a run over many files.
+
+Several outputs from the same input (tas monthly, daily, max) are several rules. Naming two rules that write the
+same file is refused before anything is read.
 
 Step parameters are checked against each step's schema when the pipeline is validated, not when the file is read.
 
 **Fragments.** Most rules share most of their list (pycmor's AWI LR configuration: about 1150 rules on a few
-dozen named pipelines, the largest used by 130). A rule includes a named fragment with `[[steps]] use = "finish"`;
-the fragments file is named by the run file (`[rules] fragments = "steps.toml"`). The limits are deliberate:
+dozen named pipelines, the largest used by 130). A rule includes a named fragment with `- use: finish`; the
+fragments are a section of the rule set (`fragments: {finish: [...]}`). The limits are deliberate:
 
 - A fragment has no per-rule parameters. What differs per rule (terms, levels, a period) stays in the rule, next
   to the step that uses it. pycmor shares whole pipelines and lets steps read loose rule keys (`lr_terms`,
@@ -352,7 +354,7 @@ src/toypycmor/
   contract/      compound name, parts, variable entry, build_contract
   checks/        CheckResult, Finding, roles, registry; input, output and file checks
   steps/         @step, parameters, built-in steps
-  rules/         rule and run files (TOML): format and loader
+  rules/         rule set and run files (YAML): strict reader, format and loader
   pipeline.py    validation of a step list, before any data is read
   run.py         per-step checking, history
   sources.py     input edge: find, open, merge, gap check
@@ -367,7 +369,7 @@ src/toypycmor/
   memory.py      chunk hints for the write, from the lazy graph
   data/          vendored cmip7-cmor-tables (tag in data/README.md)
 tests/           one file per module; conftest.py builds the acceptance contracts and matching datasets
-examples/awiesm3/        run file, rules and fragments as TOML, the model step and units modules, tutorial notebook
+examples/awiesm3/        run file and rule set (YAML), the model step and units modules, tutorial notebook
 examples/pycmor-core-atm/  pycmor's 30 core_atm rules converted and run on synthetic data
 docs/            tutorial
 ```

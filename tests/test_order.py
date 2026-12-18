@@ -10,12 +10,12 @@ here means a step's declarations are missing something; fix the declarations, no
 import random
 
 import pytest
-from conftest import EXAMPLES, FRAGMENTS, IDENTITY, MODEL
+from conftest import IDENTITY, MODEL, RULES
 from test_steps import CASES, inputs
 
 from toypycmor.checks import CHECKS
 from toypycmor.pipeline import BoundStep, Pipeline, validate
-from toypycmor.rules import Rule, StepCall, load_rule
+from toypycmor.rules import Rule, StepCall
 from toypycmor.run import RunError, run
 
 SAMPLE = 40
@@ -56,7 +56,7 @@ def in_order(rule: Rule, order: tuple[BoundStep, ...]) -> list[StepCall]:
 @pytest.mark.usefixtures("awiesm3_steps")
 @pytest.mark.parametrize("name", CASES)
 def test_no_accepted_order_changes_the_result_silently(name, make_xios):
-    rule = load_rule(EXAMPLES / "rules" / f"{name}.toml", FRAGMENTS)
+    rule = RULES[name]
     contract = rule.contract(IDENTITY, MODEL)
     written = validate(contract, rule.steps)
     raw = inputs(name, make_xios)
@@ -78,5 +78,5 @@ def test_no_accepted_order_changes_the_result_silently(name, make_xios):
 @pytest.mark.usefixtures("awiesm3_steps")
 @pytest.mark.parametrize("name", CASES)
 def test_the_examples_get_no_order_advice(name):
-    rule = load_rule(EXAMPLES / "rules" / f"{name}.toml", FRAGMENTS)
+    rule = RULES[name]
     assert validate(rule.contract(IDENTITY, MODEL), rule.steps).advice == ()

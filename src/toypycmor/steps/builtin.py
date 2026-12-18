@@ -5,7 +5,9 @@ Steps replace coordinates and attributes through new objects (``assign_attrs``,
 shallow copies, so an in-place edit would also change the step's input.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 import xarray as xr
@@ -62,9 +64,14 @@ def _axis_attributes(axis: Axis) -> dict[str, str]:
 
 @dataclass(frozen=True)
 class RenameToOutput:
-    input: str
+    input: str | None = None  # default: the rule's only input
 
     def problems(self, contract: Contract) -> list[str]:
+        if self.input is None:
+            if len(contract.inputs) == 1:
+                return []
+            known = ", ".join(contract.inputs)
+            return [f"input: needed, since the rule has several inputs ({known})"]
         return _input_problems("input", self.input, contract)
 
 
@@ -73,7 +80,8 @@ class RenameToOutput:
 )
 def rename_to_output(ds: xr.Dataset, contract: Contract, params: RenameToOutput) -> xr.Dataset:
     """Rename an input variable to the output name (2t -> tas)."""
-    source = contract.inputs[params.input].variable
+    name = params.input if params.input is not None else next(iter(contract.inputs))
+    source = contract.inputs[name].variable
     if source == contract.output_name:
         return ds
     return ds.rename({source: contract.output_name})
@@ -87,18 +95,42 @@ class Term:
 
 @dataclass(frozen=True)
 class LinearCombination:
+    """Written as a mapping of input to factor: ``{tisr: 1, tsr: -1}``. The first input's units
+    are the result's, so the order is meaningful."""
+
     terms: tuple[Term, ...]
 
+    @classmethod
+    def parse(cls, value: Any, where: str, problems: list[str]) -> LinearCombination | None:
+        if not isinstance(value, Mapping):
+            problems.append(
+                f"{where or 'linear_combination'}: expected a mapping of input to factor "
+                "({tisr: 1, tsr: -1}), "
+                f"got {type(value).__name__}"
+            )
+            return None
+        before = len(problems)
+        terms = []
+        for name, factor in value.items():
+            if isinstance(factor, bool) or not isinstance(factor, (int, float)):
+                problems.append(
+                    f"{where}.{name}: expected a number, got {factor!r}"
+                    if where
+                    else f"{name}: expected a number, got {factor!r}"
+                )
+                continue
+            terms.append(Term(str(name), float(factor)))
+        if not value:
+            problems.append(f"{where or 'linear_combination'}: no terms")
+        return None if len(problems) > before else cls(tuple(terms))
+
     def problems(self, contract: Contract) -> list[str]:
-        found = [] if self.terms else ["terms: empty"]
-        seen = set()
-        for i, term in enumerate(self.terms, start=1):
-            where = f"terms[{i}].input"
-            found += _input_problems(where, term.input, contract)
-            if term.input in seen:
-                found.append(f"{where}: {term.input!r} appears twice")
-            seen.add(term.input)
-        return found
+        known = ", ".join(contract.inputs)
+        return [
+            f"{term.input}: not an input of this rule (inputs: {known})"
+            for term in self.terms
+            if term.input not in contract.inputs
+        ]
 
 
 @step(

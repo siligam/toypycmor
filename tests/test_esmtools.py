@@ -4,7 +4,7 @@ import dataclasses
 from pathlib import Path
 
 import pytest
-from conftest import EXAMPLES, FRAGMENTS, IDENTITY, MODEL
+from conftest import IDENTITY, MODEL, RULES, write_run
 
 from toypycmor.cmorize import cmorize
 from toypycmor.contract import ModelSetup
@@ -15,10 +15,10 @@ from toypycmor.esmtools import (
     accumulation_seconds,
     warn_on_mismatch,
 )
-from toypycmor.rules import RuleError, RunConfig, load_rule, load_run
+from toypycmor.rules import RuleError, RunConfig, load_run
 
 OIFS_LR = "oifs:\n  time_step: 3600\n  output_step_freq: 1\n"  # awiesm3-v3.5.0-cc, pi
-RSUT = load_rule(EXAMPLES / "rules" / "rsut.toml", FRAGMENTS)
+RSUT = RULES["rsut"]
 
 
 def config_file(tmp_path: Path, text: str = OIFS_LR) -> Path:
@@ -90,26 +90,17 @@ def test_the_warning_is_a_warning(tmp_path):
     warn_on_mismatch(model(tmp_path))  # warnings are errors in this suite: silent when they agree
 
 
-RUN = (EXAMPLES / "run.toml").read_text().split("\n[rules]")[0]
-
-
 def test_the_run_file_names_the_configuration_relative_to_itself(tmp_path):
     (tmp_path / "config").mkdir()
     config_file(tmp_path / "config")
-    path = tmp_path / "run.toml"
-    path.write_text(
-        RUN
-        + '\n[model]\naccumulation_period = "1 hour"\n'
-        + 'finished_config = "config/pi_finished_config.yaml"\n'
-    )
-    loaded = load_run(path)
+    model = {"accumulation_period": "1 hour", "finished_config": "config/pi_finished_config.yaml"}
+    loaded = load_run(write_run(tmp_path, model=model))
     assert loaded.model.finished_config == tmp_path / "config" / "pi_finished_config.yaml"
     assert loaded.model.accumulation_period == "1 hour"
 
 
 def test_a_configuration_file_that_does_not_exist_is_refused(tmp_path):
-    path = tmp_path / "run.toml"
-    path.write_text(RUN + '\n[model]\nfinished_config = "nowhere.yaml"\n')
+    path = write_run(tmp_path, model={"finished_config": "nowhere.yaml"})
     with pytest.raises(RuleError) as info:
         load_run(path)
     assert info.value.problems == [f"model.finished_config: no file {tmp_path / 'nowhere.yaml'}"]

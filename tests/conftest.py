@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import xarray as xr
+import yaml
 
 from toypycmor.contract import (
     Contract,
@@ -20,9 +21,9 @@ from toypycmor.contract import (
     OutputIdentity,
     build_contract,
 )
-from toypycmor.rules import load_fragments
+from toypycmor.rules import load_rule_set, load_run
 
-MODEL = ModelSetup(accumulation_period="1 hour")  # as examples/awiesm3/run.toml
+MODEL = ModelSetup(accumulation_period="1 hour")  # as examples/awiesm3/run.yaml
 IDENTITY = OutputIdentity(
     activity_id="CMIP",
     institution_id="AWI",
@@ -164,7 +165,26 @@ def make_xios_tas():
 
 
 EXAMPLES = Path(__file__).parents[1] / "examples" / "awiesm3"
-FRAGMENTS = load_fragments(EXAMPLES / "steps.toml")  # as named by examples/awiesm3/run.toml
+RUN = load_run(EXAMPLES / "run.yaml")  # the example run: its rules and fragments
+RULES = RUN.rules
+FRAGMENTS = load_rule_set(EXAMPLES / "rules.yaml").fragments
+
+
+def write_run(tmp_path, name="run.yaml", **changes):
+    """A run file like the example's, with its rules, and with ``changes`` to its top-level keys.
+
+    ``input`` and ``output`` are left out unless given, so a test names its own directories.
+    """
+    data = yaml.safe_load((EXAMPLES / "run.yaml").read_text())
+    data.pop("input"), data.pop("output"), data.pop("select")
+    data["rule_set"] = str(EXAMPLES / "rules.yaml")
+    data.update(changes)
+    if data["rule_set"] is None:  # rule_set=None: the test brings its rules inline
+        del data["rule_set"]
+    path = tmp_path / name
+    path.write_text(yaml.safe_dump(data, sort_keys=False))
+    return path
+
 
 # XIOS pressure-level output has more levels than plev19, in hPa here to exercise conversion.
 XIOS_PLEV_HPA = np.array(

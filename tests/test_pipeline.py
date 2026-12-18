@@ -1,11 +1,11 @@
 """Static validation: wrong step lists are refused by name, before any data is read."""
 
 import pytest
-from conftest import EXAMPLES, FRAGMENTS, IDENTITY, MODEL
+from conftest import EXAMPLES, IDENTITY, MODEL, RULES
 
 from toypycmor.checks import CHECKS, Status, run_checks
 from toypycmor.pipeline import PipelineError, validate, validate_rule
-from toypycmor.rules import StepCall, load_rule, load_rules
+from toypycmor.rules import StepCall, load_rule_set
 
 TAIL = [
     "set_time_bounds",
@@ -42,7 +42,7 @@ def findings(contract, steps):
 
 @pytest.mark.usefixtures("awiesm3_steps")
 def test_the_examples_validate():
-    for rule in load_rules(EXAMPLES / "rules", fragments=FRAGMENTS):
+    for rule in RULES.values():
         pipeline = validate_rule(rule, rule.contract(IDENTITY, MODEL))
         assert [s.position for s in pipeline.steps] == [c.position for c in rule.steps]
 
@@ -125,7 +125,7 @@ def test_a_missing_step_leaves_a_check_unprovided_but_assumed(tas_contract):
 
 def test_step_and_parameter_mistakes_all_at_once(rsut_contract):
     steps = [
-        ("linear_combination", {"terms": [{"input": "tisr", "factor": "1/3600"}], "unit": "W"}),
+        ("linear_combination", {"tisr": "1/3600", "tsr": 1}),
         ("rename_to_output", {"input": "rsut"}),
         ("convert_units", {"to": "K"}),
         "set_time_bound",
@@ -133,10 +133,8 @@ def test_step_and_parameter_mistakes_all_at_once(rsut_contract):
         "toypycmor.units:same_units",
     ]
     assert findings(rsut_contract, steps) == [
-        "[1 linear_combination] parameters (linear_combination): terms[1].factor: "
-        "expected float, got str '1/3600'",
-        "[1 linear_combination] parameters (linear_combination): unit: unknown parameter "
-        "(parameters: terms)",
+        "[1 linear_combination] parameters (linear_combination): tisr: expected a number, "
+        "got '1/3600'",
         "[2 rename_to_output] parameters (rename_to_output): input: 'rsut' is not an input of "
         "this rule (inputs: tisr, tsr)",
         "[3 convert_units] parameters (convert_units): to: convert_units takes no parameters",
@@ -150,9 +148,8 @@ def test_step_and_parameter_mistakes_all_at_once(rsut_contract):
 
 
 def test_linear_combination_checks_its_terms(rsut_contract):
-    terms = [{"input": "tisr", "factor": 1}, {"input": "tisr", "factor": -1}]
-    found = findings(rsut_contract, [("linear_combination", {"terms": terms})])
-    assert any("terms[2].input: 'tisr' appears twice" in f for f in found)
+    found = findings(rsut_contract, [("linear_combination", {"tisr": 1, "tsw": -1})])
+    assert any("tsw: not an input of this rule (inputs: tisr, tsr)" in f for f in found), found
 
 
 @pytest.mark.parametrize(
@@ -165,7 +162,7 @@ def test_linear_combination_checks_its_terms(rsut_contract):
     ],
 )
 def test_deaccumulate_checks_its_period(rsut_contract, period, message):
-    steps = [("linear_combination", {"terms": [{"input": "tisr", "factor": 1}]})]
+    steps = [("linear_combination", {"tisr": 1})]
     params = {} if period is None else {"period": period}
     found = findings(rsut_contract, [*steps, ("deaccumulate", params)])
     assert any(message in f for f in found), found
@@ -173,13 +170,13 @@ def test_deaccumulate_checks_its_period(rsut_contract, period, message):
 
 def test_the_rule_is_named_in_the_error(tmp_path):
     text = (
-        (EXAMPLES / "rules" / "ta.toml")
+        (EXAMPLES / "rules.yaml")
         .read_text()
-        .replace('"select_pressure_levels"', '"select_pressure_level"')
+        .replace("- select_pressure_levels", "- select_pressure_level")
     )
-    path = tmp_path / "ta.toml"
+    path = tmp_path / "rules.yaml"
     path.write_text(text)
-    rule = load_rule(path, FRAGMENTS)
+    rule = load_rule_set(path).rules["ta"]
     with pytest.raises(
         PipelineError, match=rf"rule 'ta' \({path}\):\n  \[3 select_pressure_level\]"
     ):
