@@ -17,7 +17,7 @@ from toypycmor.rules import load_rule
 from toypycmor.run import RunError
 from toypycmor.run import run as run_pipeline
 from toypycmor.steps import StepError, resolve_step, step
-from toypycmor.steps.builtin import BUILTIN
+from toypycmor.steps.builtin import BUILTIN, ScaleBy
 
 
 def pipeline(name: str) -> Pipeline:
@@ -265,3 +265,30 @@ def test_params_are_read_only():
     with pytest.raises(AttributeError):
         RenameToOutput("2t").input = "t"  # ty: ignore[invalid-assignment]
     assert copy.copy(RenameToOutput("2t")) == RenameToOutput("2t")
+
+
+def test_scale_by_takes_a_constant_with_units(tas_contract, make_xios):
+    ds = make_xios({"2t": "m s-1"})
+    step_ = resolve_step("scale_by")
+    water = step_(ds, tas_contract, ScaleBy(multiply_by="1000 kg m-3"))
+    assert water["2t"].attrs["units"] == "kg m-2 s-1"
+    np.testing.assert_allclose(water["2t"].values, 1000 * ds["2t"].values, rtol=1e-6)
+    geo = make_xios({"2t": "m2 s-2"})
+    height = step_(geo, tas_contract, ScaleBy(divide_by="9.80665 m s-2"))
+    assert height["2t"].attrs["units"] == "m"
+    np.testing.assert_allclose(height["2t"].values, geo["2t"].values / 9.80665, rtol=1e-6)
+    assert height["2t"].encoding["coordinates"] == "time_centered"  # kept for later steps
+
+
+@pytest.mark.parametrize(
+    ("params", "message"),
+    [
+        ({}, "give exactly one of multiply_by and divide_by"),
+        ({"multiply_by": "2", "divide_by": "3"}, "give exactly one of multiply_by and divide_by"),
+        ({"multiply_by": "0 kg m-3"}, "multiply_by: '0 kg m-3' must be a finite number"),
+        ({"divide_by": "heavy"}, "divide_by: can't parse 'heavy'"),
+    ],
+)
+def test_scale_by_checks_its_constant(tas_contract, params, message):
+    found = ScaleBy(**params).problems(tas_contract)
+    assert any(message in f for f in found), found

@@ -84,3 +84,26 @@ def duration_seconds(text: str) -> float:
 def per_second(units: str) -> str:
     """``"J m-2"`` -> ``"J m-2 s-1"``: what a value in ``units`` becomes when divided by seconds."""
     return f"{_unit(units) / _registry.second:cf}"
+
+
+def constant(text: str) -> tuple[float, str]:
+    """``"9.80665 m s-2"`` -> ``(9.80665, "m s-2")``.
+
+    A plain number has no units (``"1000"`` -> ``(1000.0, "")``). Raises ``UnitsError`` unless
+    the text is a finite number that isn't zero, with units that parse.
+    """
+    try:
+        quantity = _registry.Quantity(text)
+    except Exception as err:
+        raise UnitsError(f"can't parse {text!r} as a number with units: {err}") from err
+    value = float(quantity.magnitude)
+    if not math.isfinite(value) or value == 0.0:
+        raise UnitsError(f"{text!r} must be a finite number that isn't zero")
+    return value, f"{quantity.units:cf}"
+
+
+def combined_units(units: str, other: str, *, divide: bool) -> str:
+    """The units of a value in ``units`` multiplied (or divided) by a value in ``other``:
+    ``m s-1`` times ``kg m-3`` is ``kg m-2 s-1``."""
+    result = _unit(units) / _unit(other) if divide else _unit(units) * _unit(other)
+    return f"{result:cf}"

@@ -211,12 +211,16 @@ def linear_combination(ds, contract, params): ...
   goes to the table's units. A forgotten or wrong step shows up as a units error (`can't convert 'J m-2' to
   'W m-2'`), not as numbers off by 3600. pycmor's rules write the factor and the result units by hand
   (`lr_terms` ±1/3600 with `lr_units`); nothing checks that the two agree.
+  Conversions that need a physical constant are `scale_by` steps that show the constant and its units
+  (`multiply_by = "1000 kg m-3"` takes precipitation from `m s-1` to `kg m-2 s-1`; `divide_by = "9.80665 m s-2"`
+  takes geopotential to height), so the units still follow from the steps and `convert_units` does the rest.
+  pycmor has these constants inside one scale factor per rule (0.2777 = 1000/3600, 0.10197 = 1/9.80665).
   A period copied from another setup would still give the right units and wrong numbers, so the run file can
   name the run's esm-tools `finished_config.yaml` (`[model] finished_config`, relative to the run file). The model's
   `oifs.time_step * oifs.output_step_freq` (LR: 3600 s * 1) is compared with `accumulation_period`: `diagnose` notes a
   disagreement and `cmorize` warns (`ConfigMismatchWarning`). The run file's value is still the one used, and
   nothing else is read from that file (`toypycmor.esmtools`).
-- Built-ins: `rename_to_output`, `linear_combination`, `deaccumulate`, `convert_units`, `time_mean`, `set_time_bounds`,
+- Built-ins: `rename_to_output`, `linear_combination`, `deaccumulate`, `scale_by`, `convert_units`, `time_mean`, `set_time_bounds`,
   `set_time_midpoint`, `set_spatial_bounds`, `select_pressure_levels`, `set_scalar_coordinates`,
   `set_coordinate_attributes`, `set_variable_attributes`.
 - A step refuses what it can't do honestly: `time_mean` refuses incomplete periods (24 of 29 February days) and

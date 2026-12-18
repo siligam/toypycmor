@@ -15,7 +15,14 @@ from toypycmor.contract import Axis, Contract
 from toypycmor.infer_freq import infer_frequency
 from toypycmor.steps.registry import Step, StepError, step
 from toypycmor.timeaxis import PERIOD_FREQUENCIES, durations_days, midpoints, period_bounds
-from toypycmor.units import UnitsError, conversion, duration_seconds, per_second
+from toypycmor.units import (
+    UnitsError,
+    combined_units,
+    constant,
+    conversion,
+    duration_seconds,
+    per_second,
+)
 
 
 def _output(ds: xr.Dataset, contract: Contract) -> str:
@@ -171,6 +178,52 @@ def deaccumulate(ds: xr.Dataset, contract: Contract, params: Deaccumulate) -> xr
     rate = (da / params.seconds(contract)).assign_attrs(da.attrs)
     rate.encoding = dict(da.encoding)
     return ds.assign({name: rate.assign_attrs(units=units)})
+
+
+@dataclass(frozen=True)
+class ScaleBy:
+    multiply_by: str | None = None  # a number with units: "1000 kg m-3"
+    divide_by: str | None = None  # "9.80665 m s-2"
+
+    def problems(self, contract: Contract) -> list[str]:
+        given = [
+            (k, v)
+            for k, v in (("multiply_by", self.multiply_by), ("divide_by", self.divide_by))
+            if v
+        ]
+        if len(given) != 1:
+            return ["give exactly one of multiply_by and divide_by"]
+        field, text = given[0]
+        try:
+            constant(text)
+        except UnitsError as err:
+            return [f"{field}: {err}"]
+        return []
+
+
+@step(
+    requires={"output_present", "units_known"},
+    invalidates={"units_correct"},
+    kind="data",
+    params=ScaleBy,
+)
+def scale_by(ds: xr.Dataset, contract: Contract, params: ScaleBy) -> xr.Dataset:
+    """Multiply or divide the output variable by a constant that has units.
+
+    For conversions that need a physical constant, which no units conversion can do:
+    ``m s-1`` of liquid water to ``kg m-2 s-1`` is ``multiply_by = "1000 kg m-3"``; geopotential
+    ``m2 s-2`` to height ``m`` is ``divide_by = "9.80665 m s-2"``. The constant is written in
+    the rule where a reader sees it, and the units follow from it (so ``convert_units`` still
+    has the last word). pycmor folds such constants into one scale factor per rule.
+    """
+    name = _output(ds, contract)
+    da = ds[name]
+    divide = params.divide_by is not None
+    value, units = constant(params.divide_by if divide else str(params.multiply_by))
+    result = (da / value if divide else da * value).assign_attrs(da.attrs)
+    result.encoding = dict(da.encoding)
+    new_units = combined_units(str(da.attrs["units"]), units, divide=divide)
+    return ds.assign({name: result.assign_attrs(units=new_units)})
 
 
 @step(requires={"units_known"}, provides={"units_correct"}, kind="data")
@@ -434,6 +487,7 @@ BUILTIN: dict[str, Step] = {
         rename_to_output,
         linear_combination,
         deaccumulate,
+        scale_by,
         convert_units,
         time_mean,
         set_time_bounds,
