@@ -1,10 +1,106 @@
 # toypycmor
 
-A small prototype of an architecture for CMORization: a contract says what the output must look
-like, steps say what they need and what they provide, and the data is checked before and after
-every step. Input for the joint AWI/DKRZ pycmor talks in February 2027, not a pycmor replacement.
+A small prototype of an architecture for CMORization. It is a side project to try one idea:
+treat CMORization as "make this dataset meet a contract" instead of "run this list of steps".
 
-See [DESIGN.md](DESIGN.md).
+- A **contract** says what the output must look like (built from the CMIP7 tables and the
+  controlled vocabularies).
+- **Steps** say what they need and what they provide.
+- The **data is checked** before and after every step, on metadata only, so a mistake is named
+  at the step that caused it, not found in a compliance report after the compute.
+
+It is not a replacement for [pycmor](https://github.com/esm-tools/pycmor). pycmor is in production
+and carries a lot of model knowledge that this prototype doesn't have. The point of this repo is
+to find out which of these ideas would be useful there, and to be honest about where they are
+weak. See [How it compares with pycmor](#how-it-compares-with-pycmor).
+
+## What a rule looks like
+
+A rule is a TOML file: the output variable, the named inputs, and the steps, written in the order
+they should run. This one is the top-of-atmosphere outgoing shortwave radiation of AWI-ESM3 LR,
+computed from two accumulated inputs (the full file is `examples/awiesm3/rules/rsut.toml`):
+
+```toml
+[rule]
+name = "rsut"
+compound_name = "atmos.rsut.tavg-u-hxy-u.mon.glb"
+
+[inputs.tisr]
+pattern = 'atm_remapped_1m_tisr_1m_\d{4}-\d{4}\.nc$'
+units = "J m-2"
+
+[inputs.tsr]
+pattern = 'atm_remapped_1m_tsr_1m_\d{4}-\d{4}\.nc$'
+units = "J m-2"
+
+[grid]
+label = "g271"
+
+[[steps]]
+step = "linear_combination"            # tisr - tsr
+terms = [{ input = "tisr", factor = 1 }, { input = "tsr", factor = -1 }]
+[[steps]]
+step = "awiesm3.steps:xios_time"       # a model step, kept outside the core
+[[steps]]
+step = "deaccumulate"                  # J m-2 -> J m-2 s-1
+[[steps]]
+step = "convert_units"                 # -> W m-2, as the CMOR table spells it
+[[steps]]
+use = "finish"                         # shared fragment: bounds, coordinates, attributes
+```
+
+Every step is declared with what it `requires`, what it `provides` and what it `invalidates`.
+Leave out a step, put two in the wrong order or misspell one, and the rule is refused before any
+data is read, naming the step and the check that failed. The order is always the one you wrote:
+toypycmor gives advice, it never reorders.
+
+## What it does today
+
+- Rules and a run file in TOML, and named step lists ("fragments") that rules share.
+- The contract from the vendored CMIP7 CMOR tables and
+  [esgvoc](https://github.com/ESGF/esgf-vocab) (pinned database): terms, the required global
+  attributes, file names and directories.
+- Cheap named checks on metadata and small coordinate arrays (never the data variable), run before
+  and after every step on the real data. Several are ported from
+  [cc-plugin-wcrp](https://github.com/ESGF/cc-plugin-wcrp).
+- `diagnose`: every stage of a run reported in one pass, without writing anything: the rule, the
+  vocabularies, the inputs, and the steps on lazy data. It names steps that did nothing, suggests
+  a move when a run stops, and gives hints on how input chunks map to output chunks.
+- The output file is reopened from disk and checked again before it is put in place.
+- An optional comparison of the run file's accumulation period with the run's esm-tools
+  `finished_config.yaml`.
+- Four AWI-ESM3 LR examples (`tas`, `tas` from daily data, `rsut`, `ta`), run on synthetic data
+  and on real AWI-ESM3 output.
+
+## What it does not do
+
+- Regular grids only. No unstructured grids (FESOM) and no GRIB input.
+- Monthly atmosphere examples for one model setup, far from the hundreds of rules pycmor has.
+- No orchestration: the data stays lazy (Dask), and starting a cluster is up to you.
+- It does not replace the compliance checker. These are early, cheap checks, not the authority.
+- CMIP7 only.
+
+## How it compares with pycmor
+
+This is my reading of pycmor's branch `feat/cmip7-awiesm3-veg-hr` as of December 2026. It may be
+out of date or wrong in places; corrections are welcome (open an issue).
+
+| | pycmor | toypycmor |
+|---|---|---|
+| **Pipeline** | An ordered list of dotted step names, each `step(data, rule_spec) -> data`. | The same: an ordered list the user writes. Each step also declares `requires`, `provides` and `invalidates`. |
+| **Validating a pipeline** | The config is checked for being well-formed; checking that a pipeline makes sense is an open `FIXME` in `core/validate.py`. | The step list is validated against the contract before any data is read; a mistake names the step. |
+| **Compliance checking** | The compliance checker, run after the file is saved, if the rule asks for it. | Named checks in-process, before and after each step, plus a check of the written file. The compliance checker stays the authority. |
+| **Expectations about the input** | Checked inside the model-specific transform (for example the expected units). | Input checks that stop the run. A units hint fills in missing units and never overwrites what the file says. |
+| **Execution** | Steps run as Prefect tasks on a Dask cluster; cluster handling lives in the core. | Lazy Dask arrays in your own process or cluster, no orchestration. Chunk hints in `diagnose`. |
+| **Model-specific code** | Inside the core package (FESOM, AWI-ESM3 LR); the plugin mechanism adds CLI commands. | A step is a `module:function` that can live outside the core, like `examples/awiesm3`. |
+| **Scale** | In production: hundreds of rules, several models. | Four rules, one model, one grid type. |
+
+What looks most useful to carry over, one piece at a time, is a compliance-style check that runs
+on any dataset, and steps that declare what they need and provide. Neither needs a rewrite. The
+reasoning, including what did not work in the first iteration, is in [DESIGN.md](DESIGN.md).
+
+A next step is to run existing pycmor rule files through toypycmor, to see what carries over and
+where the gaps are.
 
 ## Setup
 
@@ -17,6 +113,8 @@ uv run pytest
 esgvoc keeps the database under `~/.local/share/esgvoc`; set `ESGVOC_HOME` to put it elsewhere.
 toypycmor refuses to write with any other database version.
 
+## Try it
+
 The AWI-ESM3 examples are in `examples/awiesm3/`: a run file, four rules, the model step
 `awiesm3.steps:xios_time` and a units table. [docs/tutorial.md](docs/tutorial.md) walks through
 them with synthetic data:
@@ -27,3 +125,8 @@ cd examples/awiesm3
 uv run toypycmor diagnose run.toml rules/rsut.toml
 uv run toypycmor cmorize run.toml rules/tas.toml rules/rsut.toml rules/ta.toml
 ```
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). The vendored CMIP7 CMOR tables in `src/toypycmor/data/` keep their
+own licence.
