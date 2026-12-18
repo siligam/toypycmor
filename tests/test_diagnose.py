@@ -32,7 +32,9 @@ def test_a_good_rule(xios_files, tmp_path):
     assert len(found.record) == len(RSUT.steps)
     text = str(found)
     assert "units: J m-2 (from awiesm3.units:XIOS); the rule expects 'J m-2'" in text
-    assert "time_counter: 2000-01-16 .. 2001-12-16, mon, gregorian" in text
+    assert (
+        "time_counter: 2000-01-16 .. 2001-12-16, mon (from time_counter_bounds), gregorian" in text
+    )
     assert all(  # nothing written: the only files are the inputs
         p.parent == xios_files.directory for p in tmp_path.rglob("*.nc")
     )

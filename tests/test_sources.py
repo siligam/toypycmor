@@ -8,6 +8,7 @@ from toypycmor.checks import Status, run_checks
 from toypycmor.memory import chunk_hints
 from toypycmor.sources import (
     InputError,
+    bounds_frequency,
     gaps_and_duplicates,
     input_frequency,
     open_input,
@@ -265,3 +266,123 @@ def test_a_missing_six_hourly_step(tmp_path):
     ds.to_netcdf(tmp_path / "part_000.nc")
     with pytest.raises(InputError, match="missing 2000-01-03T12"):
         open_input(tmp_path, Input("2t", pattern=r"part_\d+\.nc$"), period="day")
+
+
+def months(*pairs):
+    """Monthly time bounds from (start, end) month strings: ("2000-01", "2000-02")."""
+    return np.array([[f"{a}-01", f"{b}-01"] for a, b in pairs], dtype="datetime64[ns]")
+
+
+class TestBoundsFrequency:
+    """With time bounds, the input's period comes from its cells."""
+
+    def test_whole_calendar_periods(self):
+        cells = months(("2000-01", "2000-02"), ("2000-02", "2000-03"))
+        values = np.array(["2000-01-16", "2000-02-15"], dtype="datetime64[ns]")
+        assert bounds_frequency(values, cells, "mon") == "mon"
+        days = xr.date_range("2000-01-01", periods=3, freq="D").values
+        day_cells = np.stack([days, days + np.timedelta64(1, "D")], axis=1)
+        assert bounds_frequency(days + np.timedelta64(12, "h"), day_cells, "mon") == "day"
+
+    def test_a_time_value_at_the_end_of_its_cell(self):
+        cells = months(("2000-01", "2000-02"))
+        assert bounds_frequency(cells[:, 1], cells, "mon") == "mon"
+
+    def test_coarser_than_the_output_is_named(self):
+        cells = np.array([["2000-01-01", "2001-01-01"]], dtype="datetime64[ns]")
+        values = np.array(["2000-07-01"], dtype="datetime64[ns]")
+        message = (
+            r"2000-01-01\.\.2001-01-01 are not one whole mon, day, 6hr, 3hr or 1hr"
+            r" \(the output is mon\)"
+        )
+        with pytest.raises(ValueError, match=message):
+            bounds_frequency(values, cells, "mon")
+
+    def test_one_cell_wider_than_the_others(self):
+        cells = months(("2000-01", "2000-02"), ("2000-02", "2000-04"))
+        values = np.array(["2000-01-16", "2000-03-01"], dtype="datetime64[ns]")
+        with pytest.raises(ValueError, match=r"2000-02-01\.\.2000-04-01 are not one whole mon, as"):
+            bounds_frequency(values, cells, "mon")
+
+    def test_cells_off_the_calendar(self):
+        cells = np.array([["2000-01-15", "2000-02-15"]], dtype="datetime64[ns]")
+        values = np.array(["2000-01-30"], dtype="datetime64[ns]")
+        with pytest.raises(ValueError, match="not one whole mon, day"):
+            bounds_frequency(values, cells, "mon")
+
+    def test_a_time_value_outside_its_cell(self):
+        cells = months(("2000-01", "2000-02"))
+        values = np.array(["2000-02-16"], dtype="datetime64[ns]")
+        with pytest.raises(
+            ValueError, match=r"time 2000-02-16 is outside its bounds 2000-01-01\.\.2000-02-01"
+        ):
+            bounds_frequency(values, cells, "mon")
+
+    def test_a_360_day_calendar(self):
+        import cftime
+
+        def d(*ymd):
+            return cftime.Datetime360Day(*ymd)
+
+        cells = np.array([[d(2000, 2, 1), d(2000, 3, 1)]], dtype=object)
+        assert bounds_frequency(np.array([d(2000, 2, 16)]), cells, "mon") == "mon"
+
+
+def files_with_bounds(directory, stamps, cells, bounds_name="time_counter_bounds"):
+    """One file per step, with ``time_counter`` naming ``bounds_name`` as its bounds."""
+    for i, (stamp, cell) in enumerate(zip(stamps, cells, strict=True)):
+        ds = xr.Dataset(
+            {"2t": (("time_counter", "lat"), np.ones((1, 2), "f4"), {"units": "K"})},
+            coords={"time_counter": np.array([stamp], dtype="datetime64[ns]"), "lat": [0.0, 1.0]},
+        )
+        if cell is not None:
+            ds["time_counter_bounds"] = (("time_counter", "axis_nbounds"), cell[None, :])
+        ds["time_counter"].attrs["bounds"] = bounds_name
+        ds["time_counter"].encoding["units"] = "days since 2000-01-01"
+        ds.to_netcdf(directory / f"part_{i:03d}.nc")
+
+
+def open_parts(directory, **kw):
+    from toypycmor.contract import Input
+
+    return open_input(directory, Input("2t", pattern=r"part_\d+\.nc$"), period="mon", **kw)
+
+
+def test_end_of_month_stamps_with_bounds_are_not_a_gap(tmp_path):
+    # Without bounds these read as 2000-02 and 2000-03 and gave "missing 2000-01".
+    cells = months(("2000-01", "2000-02"), ("2000-02", "2000-03"))
+    files_with_bounds(tmp_path, cells[:, 1], cells)
+    ds = open_parts(tmp_path)
+    assert list(ds.data_vars) == ["2t"]  # the bounds were for the check only
+    assert ds.encoding["input_period"] == "mon (from time_counter_bounds)"
+
+
+def test_every_other_month_with_bounds(tmp_path):
+    cells = months(("2000-01", "2000-02"), ("2000-03", "2000-04"), ("2000-05", "2000-06"))
+    files_with_bounds(tmp_path, cells[:, 0] + np.timedelta64(15, "D"), cells)
+    with pytest.raises(InputError, match=r"missing 2000-02, 2000-04$"):
+        open_parts(tmp_path)
+
+
+def test_yearly_input_for_a_monthly_output_is_named(tmp_path):
+    cells = np.array([["2000-01-01", "2001-01-01"], ["2001-01-01", "2002-01-01"]], "datetime64[ns]")
+    files_with_bounds(tmp_path, cells[:, 0] + np.timedelta64(182, "D"), cells)
+    with pytest.raises(
+        InputError, match=r"input '2t': time bounds 2000-01-01\.\.2001-01-01 are not one whole mon"
+    ):
+        open_parts(tmp_path)
+
+
+def test_bounds_named_but_not_in_the_files(tmp_path):
+    files_with_bounds(tmp_path, np.array(["2000-01-16"], "datetime64[ns]"), [None], "tb")
+    with pytest.raises(InputError, match=r"time_counter names bounds 'tb', not in part_000\.nc"):
+        open_parts(tmp_path)
+
+
+def test_years_select_by_the_cell(tmp_path):
+    # End-of-month stamps: December 2000's is 2001-01-01, still selected for 2000.
+    pairs = [(f"2000-{m:02d}", f"2000-{m + 1:02d}") for m in range(1, 12)]
+    cells = months(*pairs, ("2000-12", "2001-01"), ("2001-01", "2001-02"))
+    files_with_bounds(tmp_path, cells[:, 1], cells)
+    ds = open_parts(tmp_path, years=(2000, 2000))
+    assert ds.sizes["time_counter"] == 12

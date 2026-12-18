@@ -17,10 +17,13 @@ Not a step: it sits before the steps, like ``write`` sits after them.
   one (``awiesm3.units:XIOS``): filled in only where missing, never over a file's own units, and
   reported by the input check.
 - Gaps and duplicates are refused with the periods named (``2000-03..2000-05``). The input's
-  period is the output's, or a finer one (day, 6hr, 3hr, 1hr) when the time steps are clearly
-  closer than that; a gap never makes it coarser, so monthly input with every other month missing
-  is refused, not read as two-monthly. Outputs with other frequencies (dec, subhr) aren't
-  gap-checked.
+  period is the output's or a finer one (day, 6hr, 3hr, 1hr). With time bounds (CF ``bounds``,
+  as XIOS writes ``time_counter_bounds``) it comes from the cells: each must be one whole
+  calendar period, the same for all, and hold its time value; input coarser than the output
+  is refused by name. Without bounds it comes from the spacing of the time steps; a gap never
+  makes it coarser, so monthly input with every other month missing is refused, not read as
+  two-monthly. The bounds are read for this check only and dropped after it. Outputs with
+  other frequencies (dec, subhr) aren't gap-checked.
 """
 
 import importlib
@@ -37,7 +40,7 @@ import xarray as xr
 from toypycmor.checks.roles import is_datetime_like
 from toypycmor.contract import Contract, Input
 from toypycmor.contract.variable import APPROX_INTERVAL_DAYS
-from toypycmor.timeaxis import next_period, period_start
+from toypycmor.timeaxis import midpoints, next_period, period_start
 from toypycmor.units import UnitsError, parse_units
 
 
@@ -159,16 +162,28 @@ def _open(
             f"input {spec.name!r}: no variable {spec.variable!r} in {files[0].name} "
             f"(has: {', '.join(map(str, ds.data_vars))})"
         )
-    ds = ds[[spec.variable]]
+    keep = [spec.variable]
+    time = _time_dim(ds)
+    bounds = ds[time].attrs.get("bounds") if time is not None else None
+    if bounds is not None:
+        if bounds not in ds.variables:
+            raise InputError(
+                f"input {spec.name!r}: {time} names bounds {bounds!r}, not in {files[0].name}"
+            )
+        keep.append(bounds)  # kept for the gap check, dropped after it
+    ds = ds[keep]
     if "units" not in ds[spec.variable].attrs and spec.variable in units:
         ds[spec.variable] = ds[spec.variable].assign_attrs(units=units[spec.variable])
         ds.encoding["units_assumed"] = {spec.variable: units_source}
-    time = _time_dim(ds)
     if years is not None:
         if time is None:
             raise InputError(f"input {spec.name!r}: years given, but no time dimension")
         first, last = years
-        ds = ds.sel({time: slice(f"{first}", f"{last}")})
+        if bounds is not None:  # by the cell, wherever its time value sits
+            year = np.array([t.year for t in _dates(midpoints(ds[bounds].values))])
+            ds = ds.isel({time: np.flatnonzero((year >= first) & (year <= last))})
+        else:
+            ds = ds.sel({time: slice(f"{first}", f"{last}")})
         if ds.sizes[time] == 0:
             raise InputError(
                 f"input {spec.name!r}: no time steps in {first}-{last} in {len(files)} file(s)"
@@ -228,6 +243,46 @@ def gaps_and_duplicates(
     return [a if a == b else f"{a}..{b}" for a, b in runs], duplicates
 
 
+def _stamp(t: Any) -> str:
+    day = f"{t.year:04d}-{t.month:02d}-{t.day:02d}"
+    return day if (t.hour, t.minute, t.second) == (0, 0, 0) else f"{day}T{t:%H:%M}"
+
+
+def bounds_frequency(values: np.ndarray, bounds: np.ndarray, output: str) -> str:
+    """The period of an input time axis with bounds, read from its cells, not their spacing.
+
+    Every cell must be one whole calendar period, the same for all, ``output``'s or a finer
+    one, and hold its own time value. A gap between cells then can't be mistaken for a coarser
+    period, and a time value at the end of its cell still names the right period.
+    Raises ``ValueError`` saying which cell is wrong.
+    """
+    candidates = _PERIODS[_PERIODS.index(output) :]
+    starts, ends = _dates(bounds[:, 0]), _dates(bounds[:, 1])
+    for t, start, end in zip(_dates(values), starts, ends, strict=True):
+        if not start <= t <= end:
+            raise ValueError(
+                f"time {_stamp(t)} is outside its bounds {_stamp(start)}..{_stamp(end)}"
+            )
+
+    def whole(start: Any, end: Any, period: str) -> bool:
+        return period_start(start, period) == start and next_period(start, period) == end
+
+    if not starts:
+        return output
+    # The first cell sets the period; every other cell must be one of the same.
+    period = next((p for p in candidates if whole(starts[0], ends[0], p)), None)
+    for start, end in zip(starts, ends, strict=True):
+        cell = f"time bounds {_stamp(start)}..{_stamp(end)}"
+        if period is None:
+            *rest, last = candidates
+            names = f"{', '.join(rest)} or {last}" if rest else last
+            raise ValueError(f"{cell} are not one whole {names} (the output is {output})")
+        if not whole(start, end, period):
+            raise ValueError(f"{cell} are not one whole {period}, as the first cell is")
+    assert period is not None
+    return period
+
+
 def _check_gaps(
     ds: xr.Dataset, name: str, years: tuple[int, int] | None, output: str | None
 ) -> None:
@@ -235,12 +290,25 @@ def _check_gaps(
     if time is None:
         return
     output = output or "yr"  # no output given: start from the coarsest period
-    frequency = input_frequency(ds[time].values, output)
-    if frequency is None:
-        if output in _PERIODS:
-            raise InputError(f"input {name!r}: time steps less than an hour apart")
+    if output not in _PERIODS:
         return
-    missing, duplicates = gaps_and_duplicates(ds[time].values, frequency, years)
+    values = ds[time].values
+    bounds = ds[time].attrs.get("bounds")
+    if bounds in ds.variables:
+        cells = ds[bounds].values
+        try:
+            frequency = bounds_frequency(values, cells, output)
+        except ValueError as err:
+            raise InputError(f"input {name!r}: {err}") from err
+        values = midpoints(cells)  # the cell names the period, wherever the time value sits
+        ds.encoding["input_period"] = f"{frequency} (from {bounds})"
+    else:
+        found = input_frequency(values, output)
+        if found is None:
+            raise InputError(f"input {name!r}: time steps less than an hour apart")
+        frequency = found
+        ds.encoding["input_period"] = f"{frequency} (from the time steps; no bounds)"
+    missing, duplicates = gaps_and_duplicates(values, frequency, years)
     if duplicates:
         raise InputError(f"input {name!r}: present twice: {', '.join(duplicates)}")
     if missing:
@@ -262,7 +330,7 @@ def open_input(
     """
     ds = _open(Path(directory), spec, years, units or {}, units_source, period)
     _check_gaps(ds, spec.name, years, period)
-    return ds
+    return ds.drop_vars([v for v in ds.data_vars if v != spec.variable])
 
 
 def _describe(values: np.ndarray) -> str:

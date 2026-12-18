@@ -132,7 +132,8 @@ def _summary(spec: Input, ds: xr.Dataset, output: str) -> InputSummary:
         first, last = values[0], values[-1]
         if np.issubdtype(values.dtype, np.datetime64):
             first, last = (np.datetime_as_string(v, unit="D") for v in (first, last))
-        time = f"{name}: {first} .. {last}, {input_frequency(values, output) or 'irregular'}"
+        period = ds.encoding.get("input_period") or input_frequency(values, output) or "irregular"
+        time = f"{name}: {first} .. {last}, {period}"
         time += f", {calendar}" if calendar else ""
     return InputSummary(
         spec.name, tuple(ds.encoding["source_files"]), shape, f"units: {units}", time
