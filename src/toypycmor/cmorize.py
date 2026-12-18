@@ -2,6 +2,7 @@
 
 from toypycmor import cv
 from toypycmor.checks import Finding
+from toypycmor.esmtools import warn_on_mismatch
 from toypycmor.pipeline import validate_rule
 from toypycmor.rules import Rule, RunConfig
 from toypycmor.run import run
@@ -18,6 +19,7 @@ def cmorize(
     """
     if config.input_dir is None or config.output_root is None:
         raise ValueError("the run file needs [input] directory and [output] root")
+    warn_on_mismatch(config.model)
     contract = rule.contract(config.identity, config.model)
     pipeline = validate_rule(rule, contract)
     problems = cv.check_contract(contract)

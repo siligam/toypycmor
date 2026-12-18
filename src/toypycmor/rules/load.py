@@ -48,6 +48,7 @@ A run file::
 
     [model]                     # optional: how the model wrote its output
     accumulation_period = "1 hour"  # for deaccumulate; set by time step and output frequency
+    finished_config = "../config/pi_finished_config.yaml"  # optional: compared with the period
 
     [input]                     # optional here, required to run
     directory = "outdata/oifs"  # relative to the run file
@@ -399,13 +400,19 @@ def load_run(path: str | Path) -> RunConfig:
     model_table = top.table("model", required=False)
     if model_table is not None:
         period = model_table.get("accumulation_period", str, required=False)
+        config_file = model_table.get("finished_config", str, required=False)
         model_table.finish()
         if period is not None:
             try:
                 duration_seconds(period)
             except UnitsError as err:
                 model_table._problem("accumulation_period", str(err))
-            model = ModelSetup(accumulation_period=period)
+        config_path = None
+        if config_file is not None:
+            config_path = path.parent / config_file
+            if not config_path.is_file():
+                model_table._problem("finished_config", f"no file {config_path}")
+        model = ModelSetup(accumulation_period=period, finished_config=config_path)
     fragments = None
     rules_table = top.table("rules", required=False)
     if rules_table is not None:

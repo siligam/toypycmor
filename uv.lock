@@ -1270,6 +1270,7 @@ dependencies = [
     { name = "numpy" },
     { name = "pandas" },
     { name = "pint" },
+    { name = "pyyaml" },
     { name = "xarray" },
 ]
 
@@ -1292,6 +1293,7 @@ requires-dist = [
     { name = "numpy", specifier = ">=2.5" },
     { name = "pandas", specifier = ">=3.1.2" },
     { name = "pint", specifier = ">=0.26.2" },
+    { name = "pyyaml", specifier = ">=6" },
     { name = "xarray", specifier = ">=2026.12" },
 ]
 

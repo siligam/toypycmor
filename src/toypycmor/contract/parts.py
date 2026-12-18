@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from types import MappingProxyType
 
 
@@ -103,9 +104,14 @@ class ModelSetup:
     ``accumulation_period``: how long accumulated fields (radiation, precipitation) accumulate
     before each output, as a duration (``"1 hour"``). Set by the model's time step and output
     frequency, not by the variable, so it lives in the run file, not in every rule.
+
+    ``finished_config``: the run's esm-tools ``finished_config.yaml``, optional. Only used to
+    compare ``accumulation_period`` with the model's time step and output frequency
+    (``toypycmor.esmtools``); the run file's value is the one that counts.
     """
 
     accumulation_period: str | None = None
+    finished_config: Path | None = None
 
 
 @dataclass(frozen=True)

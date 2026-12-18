@@ -56,6 +56,7 @@ fragments = "steps.toml"
 
 [model]
 accumulation_period = "1 hour"   # LR: TSTEP=3600, output every step
+# finished_config = "path/to/config/pi_finished_config.yaml"   # optional: warns if the period disagrees
 
 [input]
 directory = "demo/outdata"

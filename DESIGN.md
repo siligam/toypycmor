@@ -212,6 +212,11 @@ def linear_combination(ds, contract, params): ...
   goes to the table's units. A forgotten or wrong step shows up as a units error (`can't convert 'J m-2' to
   'W m-2'`), not as numbers off by 3600. pycmor's rules write the factor and the result units by hand
   (`lr_terms` ±1/3600 with `lr_units`); nothing checks that the two agree.
+  A period copied from another setup would still give the right units and wrong numbers, so the run file can
+  name the run's esm-tools `finished_config.yaml` (`[model] finished_config`, relative to the run file). The model's
+  `oifs.time_step * oifs.output_step_freq` (LR: 3600 s * 1) is compared with `accumulation_period`: `diagnose` notes a
+  disagreement and `cmorize` warns (`ConfigMismatchWarning`). The run file's value is still the one used, and
+  nothing else is read from that file (`toypycmor.esmtools`).
 - Built-ins: `rename_to_output`, `linear_combination`, `deaccumulate`, `convert_units`, `time_mean`, `set_time_bounds`,
   `set_time_midpoint`, `set_spatial_bounds`, `select_pressure_levels`, `set_scalar_coordinates`,
   `set_coordinate_attributes`, `set_variable_attributes`.
@@ -306,7 +311,7 @@ into the CF `history` attribute when the file is written.
   the common part. Gaps and duplicates are named as ranges before any step runs (`missing 2000-03..2000-05,
   2001-11`), stepping through the data's own calendar, for daily, monthly and yearly input. The model's global
   attributes are dropped; variable attributes (units) are kept. (`xr.merge(combine_attrs="drop")` drops both.)
-- **Run file:** `[model] accumulation_period`, `[input] directory, years, units` (the model's units table) and `[output] root, time_units`, paths relative to the run file.
+- **Run file:** `[model] accumulation_period` (and optionally `finished_config`), `[input] directory, years, units` (the model's units table) and `[output] root, time_units`, paths relative to the run file.
   `cmorize(rule, run)` does validation, the vocabulary check, input, run and write, in that order: everything that
   can be checked without data is checked before the files are opened.
 - **Output:** `write(ds, contract, root)`. The contract is checked against the vocabularies and the data against every
