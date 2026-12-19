@@ -106,6 +106,9 @@ toypycmor refuses to write with any other database version.
 
 ## Try it
 
+New here? [docs/getting-started.md](docs/getting-started.md) builds one rule from nothing and
+shows what toypycmor says after each change.
+
 The AWI-ESM3 examples are in `examples/awiesm3/`: a run file, a rule set with four rules, the model step
 `awiesm3.steps:xios_time` and a units table. [docs/tutorial.md](docs/tutorial.md) walks through
 them with synthetic data:

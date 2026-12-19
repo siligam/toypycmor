@@ -11,11 +11,13 @@ Every tracked Markdown file is read. What is checked, and what is left alone on 
 - ``toypycmor.x.y`` in backticks must import; ``name()`` in backticks must be defined somewhere in
   ``src/``, ``tests/`` or ``examples/`` (``xr.``, ``np.`` and other libraries are not checked).
 - Python blocks must parse, and their ``from toypycmor... import`` names must exist.
-- YAML blocks must parse with the strict reader. A block with ``identity`` is loaded as a run
+- YAML blocks must parse with the strict reader. A block fenced as ``yaml wrong-on-purpose``
+  shows a mistake and is only parsed; any other block with ``identity`` is loaded as a run
   file, any other mapping as (part of) a rule set, on top of the AWI-ESM3
   example rule set so that it can use its grid, file name template and fragments. The rules a
   block shows then get what ``diagnose`` checks before reading data: the table entry, the step
-  list, and the vocabularies (region and frequency of the compound name).
+  list (a rule without steps is a draft, and fine), and the vocabularies (region and frequency
+  of the compound name).
 """
 
 import ast
@@ -30,7 +32,7 @@ import pytest
 import yaml
 
 from toypycmor import cv
-from toypycmor.pipeline import validate_rule
+from toypycmor.pipeline import validate
 from toypycmor.rules import Rule, load_rule_set, load_run
 from toypycmor.rules.yamlio import StrictLoader, read_yaml
 
@@ -63,12 +65,14 @@ def _prose(text: str) -> str:
     return FENCE.sub("", text)
 
 
-def _blocks(language: str) -> list[tuple[str, int, str]]:
+def _blocks(language: str, *, wrong: bool = False) -> list[tuple[str, int, str]]:
+    """Blocks in ``language``; with ``wrong``, those fenced as ``wrong-on-purpose`` instead."""
     found = []
     for doc in DOCS:
         text = doc.read_text()
         for m in FENCE.finditer(text):
-            if m.group(1) == language:
+            on_purpose = "wrong-on-purpose" in m.group(0).split("\n")[0]
+            if m.group(1) == language and on_purpose == wrong:
                 line = text.count("\n", 0, m.start()) + 1
                 found.append((doc.relative_to(ROOT).as_posix(), line, m.group(2)))
     return found
@@ -170,6 +174,12 @@ def test_python_blocks_parse_and_import_what_exists(where, line, code):
 
 
 YAML = _blocks("yaml")
+WRONG = _blocks("yaml", wrong=True)
+
+
+@pytest.mark.parametrize("where, line, text", WRONG, ids=[f"{w}:{n}" for w, n, _ in WRONG])
+def test_yaml_blocks_wrong_on_purpose_still_parse(where, line, text):
+    assert isinstance(yaml.load(text, Loader=StrictLoader), dict)
 
 
 @pytest.mark.parametrize("where, line, text", YAML, ids=[f"{w}:{n}" for w, n, _ in YAML])
@@ -200,7 +210,7 @@ def _validate(rules) -> None:
     for rule in rules:
         assert isinstance(rule, Rule)
         contract = rule.contract(run.identity, run.model)
-        validate_rule(rule, contract)
+        validate(contract, rule.steps, draft=not rule.steps)
         problems = cv.check_contract(contract)  # region, frequency: the vocabularies know them
         assert not problems, f"rule {rule.name!r}: {problems}"
 

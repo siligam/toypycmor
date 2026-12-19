@@ -24,7 +24,7 @@ Paths below are under `src/toypycmor/` unless they start with `tests/`, `docs/` 
 | What the CMOR tables say about a variable | `contract/variable.py`, `contract/compound.py`, `data/` (vendored, don't edit) | `tests/test_contract.py`, `tests/test_vendored_tables.py` |
 | Vocabularies, file names, directories, global attributes | `cv.py` (the only esgvoc import) | `tests/test_cv.py`, `tests/test_write.py` |
 | Writing the file, chunking | `write.py`, `memory.py` | `tests/test_write.py`, `tests/test_memory.py` |
-| `diagnose` report (text and `--json`), command line | `diagnose.py` (`Diagnosis.as_dict`), `cli.py` | `tests/test_diagnose.py`; the commands in `docs/tutorial.md` and CI; the notebook (`examples/awiesm3/check_notebook.py --update`) |
+| `diagnose` report (text and `--json`), command line | `diagnose.py` (`Diagnosis.as_dict`), `cli.py` | `tests/test_diagnose.py`; the samples in `docs/getting-started.md` and `docs/tutorial.md` (`tests/test_doc_samples.py`) and the commands in CI; the notebook (`examples/awiesm3/check_notebook.py --update`) |
 | Accumulation period against esm-tools | `esmtools.py` | `tests/test_esmtools.py` |
 | Change an error message | where it is raised | grep `tests/` for the old text: tests match on messages; `docs/tutorial.md` has a table of them |
 | Test data | `tests/conftest.py` (contracts and matching datasets) | |
@@ -90,6 +90,8 @@ CI (`.github/workflows/ci.yml`) runs the same checks and the tests. Run `uv run 
 - `tests/test_docs.py` checks the Markdown files: links, repository paths and code names in backticks, Python
   blocks, and YAML blocks through the loader and validation. When it fails after a rename or a change to the
   rule format, fix the docs, not the test. Paths outside the repo (pycmor, esm-tools) are not checked.
-- `tests/test_doc_samples.py` runs the command named in `<!-- output of: ... -->` before a sample block in the
-  tutorial or README and compares its output (`...` skips lines or text; timings and version dates may differ).
+- `tests/test_doc_samples.py` runs the command named in `<!-- output of: ... -->` before a sample block in
+  `docs/getting-started.md`, the tutorial or README and compares its output (`...` skips lines or text; timings and version dates may differ).
   When it fails, copy the new output into the doc. A new sample of command output gets such a comment.
+  `; with the rule above` adds the rules of the YAML block above to the example rule set first. A YAML block that
+  shows a mistake is fenced as `yaml wrong-on-purpose`, so `tests/test_docs.py` only parses it.

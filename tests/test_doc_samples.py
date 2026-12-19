@@ -4,11 +4,14 @@ A sample block is checked when a comment right before it names the command::
 
     <!-- output of: diagnose run.yaml rsut -->
     <!-- output of: diagnose run.yaml rsut; without demo/outdata/<a file> -->
+    <!-- output of: diagnose run.yaml ts; with the rule above -->
 
-The command runs in a scratch copy of examples/awiesm3 with the demo input (``without`` removes
-a file first), and its output, stdout then stderr, must match the block. In the block, a line
-that is only ``...`` stands for any number of lines, ``...`` inside a line for any text, and
-step timings (``[2 ms]``) and the version date (``v20261218``) may differ.
+The command runs in a scratch copy of examples/awiesm3 with the demo input. ``without`` removes
+a file first; ``with the rule above`` adds the rules of the last YAML block before the comment
+to the example rule set, so the reader sees exactly the rule that runs. The output, stdout then
+stderr, must match the block. In the block, a line that is only ``...`` stands for any number
+of lines, ``...`` inside a line for any text, and step timings (``[2 ms]``) and the version
+date (``v20261218``) may differ.
 """
 
 import difflib
@@ -23,18 +26,24 @@ import pytest
 from toypycmor.cli import main
 
 ROOT = Path(__file__).parents[1]
-DOCS = [ROOT / "docs" / "tutorial.md", ROOT / "README.md"]
+DOCS = [ROOT / "docs" / "getting-started.md", ROOT / "docs" / "tutorial.md", ROOT / "README.md"]
 SAMPLE = re.compile(r"^<!-- output of: (.+?) -->\n```\n(.*?)^```", re.S | re.M)
+YAML_BLOCK = re.compile(r"^```yaml[^\n]*\n(.*?)^```", re.S | re.M)
 TOKEN = re.compile(r"(\.\.\.|\[\d+ ms\]|v\d{8})")
 
 
-def _samples() -> list[tuple[str, int, str, str]]:
+def _samples() -> list[tuple[str, int, str, str, str]]:
+    """Where, line, command, sample, and the YAML block above it (``""`` when not used)."""
     found = []
     for doc in DOCS:
         text = doc.read_text()
         for m in SAMPLE.finditer(text):
             line = text.count("\n", 0, m.start()) + 1
-            found.append((doc.relative_to(ROOT).as_posix(), line, m.group(1), m.group(2)))
+            rules = ""
+            if "with the rule above" in m.group(1):
+                rules = [b.group(1) for b in YAML_BLOCK.finditer(text, 0, m.start())][-1]
+            where = doc.relative_to(ROOT).as_posix()
+            found.append((where, line, m.group(1), m.group(2), rules))
     return found
 
 
@@ -77,13 +86,17 @@ def demo(tmp_path_factory) -> Path:
 
 
 @pytest.mark.parametrize(
-    "where, line, command, sample", SAMPLES, ids=[f"{w}:{n}" for w, n, _, _ in SAMPLES]
+    "where, line, command, sample, rules", SAMPLES, ids=[f"{s[0]}:{s[1]}" for s in SAMPLES]
 )
 def test_sample_output_is_what_the_command_prints(
-    where, line, command, sample, demo, tmp_path, monkeypatch, capsys
+    where, line, command, sample, rules, demo, tmp_path, monkeypatch, capsys
 ):
     here = tmp_path / "examples" / "awiesm3"  # as in the repo: the samples show that path
     shutil.copytree(demo, here)
+    if rules:
+        assert rules.startswith("rules:\n"), f"{where}:{line}: the block above isn't rules"
+        with (here / "rules.yaml").open("a") as f:  # rules: is the last section (test below)
+            f.write("\n" + rules.removeprefix("rules:\n"))
     args, _, setup = command.partition(";")
     for removed in re.findall(r"without (\S+)", setup):
         (here / removed).unlink()
@@ -115,3 +128,10 @@ def test_every_marker_has_its_sample():
     """A comment not right before a block would check nothing, silently."""
     markers = sum(doc.read_text().count("<!-- output of:") for doc in DOCS)
     assert markers == len(SAMPLES) >= 4
+
+
+def test_rules_is_the_last_section_of_the_example_rule_set():
+    """So that rules added at the end of the file land in it."""
+    text = (ROOT / "examples" / "awiesm3" / "rules.yaml").read_text()
+    top = [line for line in text.splitlines() if line[:1].isalpha()]
+    assert top[-1] == "rules:"
