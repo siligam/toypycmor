@@ -19,6 +19,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "cc-plugin-wcrp>=2.4.0",
     "cftime>=1.6.6.1",
     "distributed>=2026.11.0",
     "netcdf4>=1.7.5.1.post1",

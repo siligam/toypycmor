@@ -47,7 +47,8 @@ def test_from_files_to_cmip7(name, xios_files, tmp_path):
     with xr.open_dataset(written.path) as ds:
         out = rule.contract(IDENTITY, MODEL).output_name
         assert ds[out].sizes["time"] == 24
-        assert ds["time"].encoding["calendar"] == "gregorian"  # the input's, kept
+        # XIOS writes "gregorian"; after 1582 that is proleptic_gregorian, which CMIP7 asks for.
+        assert ds["time"].encoding["calendar"] == "proleptic_gregorian"
         assert "title" not in ds.attrs  # XIOS global attributes don't leak through
         assert not np.isnan(ds[out].values).any()
 

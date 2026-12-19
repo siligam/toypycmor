@@ -186,6 +186,10 @@ CheckResult(name, status, subject, message)  # status: pass | fail | na
 - **Output checks** are what CMIP7 requires: units, standard_name, cell_methods, coordinates and bounds, all read
   from the tables (`must_have_bounds`, `stored_direction`, `valid_min`/`valid_max`, scalar values, requested
   levels). Several are ported from cc-plugin-wcrp. Global attributes come with esgvoc.
+- **The official checker is the referee.** `tests/test_official_checker.py` runs cc-plugin-wcrp's `wcrp_cmip7`
+  suite on the example outputs. Every mandatory finding and warning must be listed in its `KNOWN`, with the reason
+  it isn't fixed yet; a new one fails the tests, and so does an entry no output triggers any more. The project's own
+  checks say a file agrees with its contract; this says whether CMIP7 would take it.
 - **Units compare by meaning** (`K` = `kelvin`) for inputs. Output units must also be spelled as the table spells
   them; the message says when they only differ in spelling. A missing variable is `fail` or `na`, never a pass.
 - **Cost rule:** a check reads metadata and small coordinate or bounds arrays, never the data variable. A test runs
@@ -380,7 +384,9 @@ into the CF `history` attribute when the file is written.
   again: the graph `to_netcdf` returns is already fused, so reductions computed with it would read the input twice.
   An existing file is not replaced without `overwrite=True`.
 - Each file gets its own `tracking_id` and `creation_date`; `history` lists the steps that ran. The input calendar is
-  kept. Time and its bounds are written as float64 in `days since 1850-01-01` (AWI production's choice; a
+  kept, by the name CMIP7 asks for: `gregorian` and `standard` dates held as datetime64 (none before 1582-10-15, where
+  the two differ) are written `proleptic_gregorian`; `standard` dates held as cftime keep `standard`, and are read
+  back as cftime. Time and its bounds are written as float64 in `days since 1850-01-01` (AWI production's choice; a
   parameter): midpoints fall at 12:00, which integer days can't hold. The output variable gets both `_FillValue` and
   `missing_value` (1e20, in its own type): CF accepts either, CMIP7's checker (cc-plugin-wcrp) wants both, and the
   `fill_value_set` check asks for both. Coordinates and bounds get neither, and

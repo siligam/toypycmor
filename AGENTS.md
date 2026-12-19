@@ -23,7 +23,8 @@ Paths below are under `src/toypycmor/` unless they start with `tests/`, `docs/` 
 | Units: parsing, conversion, the model's units table | `units.py`, `examples/awiesm3/awiesm3/units.py` | `tests/test_units.py` |
 | What the CMOR tables say about a variable | `contract/variable.py`, `contract/compound.py`, `data/` (vendored, don't edit) | `tests/test_contract.py`, `tests/test_vendored_tables.py` |
 | Vocabularies, file names, directories, global attributes | `cv.py` (the only esgvoc import) | `tests/test_cv.py`, `tests/test_write.py` |
-| Writing the file, chunking | `write.py`, `memory.py` | `tests/test_write.py`, `tests/test_memory.py` |
+| Writing the file, chunking | `write.py`, `memory.py` | `tests/test_write.py`, `tests/test_memory.py`, `tests/test_official_checker.py` |
+| What the official CMIP7 checker says about the outputs | `tests/test_official_checker.py` (`KNOWN`) | fix the cause and remove the entry; add one only with its reason |
 | `diagnose` report (text and `--json`), command line | `diagnose.py` (`Diagnosis.as_dict`), `cli.py` | `tests/test_diagnose.py`; the samples in `docs/getting-started.md` and `docs/tutorial.md` (`tests/test_doc_samples.py`) and the commands in CI; the notebook (`examples/awiesm3/check_notebook.py --update`) |
 | Accumulation period against esm-tools | `esmtools.py` | `tests/test_esmtools.py` |
 | Change an error message | where it is raised | grep `tests/` for the old text: tests match on messages; `docs/tutorial.md` has a table of them |
@@ -71,6 +72,8 @@ CI (`.github/workflows/ci.yml`) runs the same checks and the tests. Run `uv run 
   `*_contract()` builders) instead of new ad hoc datasets.
 - Warnings are errors (`filterwarnings = ["error"]`): fix the cause, don't filter the warning.
 - A bug fix comes with a regression test.
+- NEVER add an entry to `KNOWN` in `tests/test_official_checker.py` to make a new finding of the official checker
+  go away without saying why it can't be fixed now; remove entries the outputs no longer trigger.
 
 ## Tutorial notebook
 

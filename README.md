@@ -51,7 +51,8 @@ toypycmor gives advice, it never reorders.
   attributes, file names and directories.
 - Cheap named checks on metadata and small coordinate arrays (never the data variable), run before
   and after every step on the real data. Several are ported from
-  [cc-plugin-wcrp](https://github.com/ESGF/cc-plugin-wcrp).
+  [cc-plugin-wcrp](https://github.com/ESGF/cc-plugin-wcrp), which the tests also run on the example
+  outputs as referee: its remaining findings are listed, each with its reason.
 - `diagnose`: every stage of a run reported in one pass, without writing anything: the rule, the
   vocabularies, the inputs, and the steps on lazy data. It names steps that did nothing, suggests
   a move when a run stops, and gives hints on how input chunks map to output chunks.

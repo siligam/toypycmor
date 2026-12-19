@@ -161,6 +161,21 @@ def test_the_calendar_is_kept(tas_contract, make_cmorized, tmp_path):
         assert nc["time"].calendar == "360_day"
 
 
+def test_standard_dates_before_1582_keep_their_calendar(tas_contract, make_cmorized, tmp_path):
+    # The standard calendar is Julian before 1582-10-15, so proleptic_gregorian would be wrong
+    # there; xarray holds such dates as cftime objects, and those keep "standard".
+    cftime = pytest.importorskip("cftime")
+    ds = make_cmorized(tas_contract)
+    edges = [cftime.DatetimeGregorian(1500 + m // 12, m % 12 + 1, 1) for m in range(25)]
+    bounds = np.array([edges[:-1], edges[1:]], dtype=object).T
+    mid = np.array([s + (e - s) / 2 for s, e in bounds], dtype=object)
+    ds = ds.assign_coords(time=("time", mid, ds["time"].attrs))
+    ds["time_bnds"] = (("time", "bnds"), bounds)
+    path = write(ds, tas_contract, tmp_path).path
+    with netCDF4.Dataset(path) as nc:
+        assert nc["time"].calendar == "standard"
+
+
 def _with_values(ds, name, change):
     """``ds`` with ``change`` applied to a copy of the output variable's values."""
     values = ds[name].values.astype("float64")

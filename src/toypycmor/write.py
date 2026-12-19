@@ -11,8 +11,9 @@
 4. Only then is it renamed to its final name. A failed check removes the temporary file.
 
 Each file gets its own ``tracking_id``. Time and its bounds are written as float64 in
-``time_units`` with the data's own calendar; coordinates and bounds get no ``_FillValue`` or
-``missing_value``.
+``time_units`` with the data's own calendar (``gregorian`` and ``standard`` as
+``proleptic_gregorian`` when the dates allow, as CMIP7 asks); coordinates and bounds get no
+``_FillValue`` or ``missing_value``.
 The output variable is compressed as CMOR does: deflate level 1 with shuffle, one on-disk chunk per
 time step. How the input
 files were stored (compression filters such as XIOS's blosc_zstd, on-disk chunks, the source
@@ -90,6 +91,21 @@ class Written:
 
 
 def _calendar(ds: xr.Dataset, time: str) -> str:
+    """The data's own calendar, by the name CMIP7 asks for.
+
+    CF 1.12 deprecates ``gregorian`` for ``standard``, and CMIP7's checker refuses it; it
+    recommends ``proleptic_gregorian``. The two differ only before 1582-10-15, and xarray holds
+    standard-calendar dates as numpy datetime64, which are proleptic Gregorian, only when none
+    is earlier (else as cftime objects). So datetime64 values are written as
+    ``proleptic_gregorian``, exactly what they are; cftime values keep ``standard``.
+    """
+    calendar = _input_calendar(ds, time)
+    if calendar in ("gregorian", "standard"):
+        return "proleptic_gregorian" if ds[time].values.dtype.kind == "M" else "standard"
+    return calendar
+
+
+def _input_calendar(ds: xr.Dataset, time: str) -> str:
     values = ds[time].values
     if values.dtype == object and values.size:
         return str(values.flat[0].calendar)
@@ -241,12 +257,16 @@ def write(
             # A value too large for the output type: found below as an infinite value.
             warnings.filterwarnings("ignore", "overflow encountered in cast", RuntimeWarning)
             out.to_netcdf(tmp, format="NETCDF4")
-        with xr.open_dataset(tmp, chunks={}) as reopened:  # on-disk chunks: one time step
+        # Read back the way the data came: cftime dates stay cftime (xarray would try datetime64
+        # first and warn when they don't fit, as standard-calendar dates before 1582 don't).
+        cftime = out[time].values.dtype == object if time is not None else False
+        dates = xr.coders.CFDatetimeCoder(use_cftime=True) if cftime else True
+        with xr.open_dataset(tmp, chunks={}, decode_times=dates) as reopened:
             values = _values(reopened, name, time)
         problems = values.findings(name)
         if problems:
             raise WriteError(f"the written values fail checks ({path.name}, {values})", problems)
-        with xr.open_dataset(tmp) as reopened:
+        with xr.open_dataset(tmp, decode_times=dates) as reopened:
             report = CheckReport(
                 [
                     *run_checks(reopened, contract, scope="output"),
