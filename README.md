@@ -39,8 +39,10 @@ rsut:
 
 Every step is declared with what it `requires`, what it `provides` and what it `invalidates`.
 Leave out a step, put two in the wrong order or misspell one, and the rule is refused before any
-data is read, naming the step and the check that failed. The order is always the one you wrote:
-toypycmor gives advice, it never reorders.
+data is read, naming the step and the check that failed. That only goes as far as the
+declarations: a step that provides less than it says passes this check, and is caught when the
+checks run on the data after it. The order is always the one you wrote: toypycmor gives advice,
+it never reorders.
 
 ## What it does today
 
@@ -79,7 +81,7 @@ out of date or wrong in places; corrections are welcome (open an issue).
 | | pycmor | toypycmor |
 |---|---|---|
 | **Pipeline** | An ordered list of dotted step names, each `step(data, rule_spec) -> data`. | The same: an ordered list the user writes. Each step also declares `requires`, `provides` and `invalidates`. |
-| **Validating a pipeline** | The config is checked for being well-formed; checking that a pipeline makes sense is an open `FIXME` in `core/validate.py`. | The step list is validated against the contract before any data is read; a mistake names the step. |
+| **Validating a pipeline** | The config is checked for being well-formed; checking that a pipeline makes sense is an open `FIXME` in `core/validate.py`. | The step list is checked against the steps' declarations before any data is read, then each step's claims are checked on the data as it runs; a mistake names the step. |
 | **Compliance checking** | The compliance checker, run after the file is saved, if the rule asks for it. | Named checks in-process, before and after each step, plus a check of the written file. The compliance checker stays the authority. |
 | **Expectations about the input** | Checked inside the model-specific transform (for example the expected units). | Input checks that stop the run. A units hint fills in missing units and never overwrites what the file says. |
 | **Execution** | Steps run as Prefect tasks on a Dask cluster; cluster handling lives in the core. | Lazy Dask arrays in your own process or cluster, no orchestration. Chunk hints in `diagnose`. |
@@ -92,8 +94,10 @@ reasoning, including what did not work in an earlier version, is in [DESIGN.md](
 rule set key, check and built-in step is listed in [docs/reference.md](docs/reference.md).
 
 The 30 AWI-ESM3 LR `core_atm` rules from pycmor were converted and run through toypycmor on
-synthetic data: 29 run and agree with pycmor's arithmetic (one has no input files). The details
-and the limits of that test are in [examples/pycmor-core-atm](examples/pycmor-core-atm/README.md).
+synthetic data: 29 run, and their values match pycmor's formulas written out in the test (one
+has no input files). pycmor itself was not run, and random input can't show time-axis or
+real-file problems (time values stamped at the end of their month, fixed later in #9, went through it unnoticed). The
+details and the limits are in [examples/pycmor-core-atm](examples/pycmor-core-atm/README.md).
 
 ## Setup
 
