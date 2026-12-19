@@ -176,9 +176,10 @@ class _RuleEntry:
     inputs: Any
     """The named inputs: name to the units the rule expects (``{tisr: J m-2}``), name to an input
     entry (keys under ``rules.<name>.inputs.<input>``), or a list of names."""
-    steps: Any
+    steps: Any = None
     """The steps, in order. Each is a built-in step's name, a model step as ``module:function``,
-    ``{name: parameters}`` for a step with parameters, or ``{use: fragment}``."""
+    ``{name: parameters}`` for a step with parameters, or ``{use: fragment}``. Leave it out (or
+    ``[]``) while drafting: ``diagnose`` then lists what the input lacks; ``cmorize`` refuses."""
     grid: Any = None
     """Grid keys for this rule, on top of the rule set's ``grid``."""
     processing: Processing | None = None
@@ -369,7 +370,7 @@ def _steps(
     if not isinstance(value, list):
         problems.append(f"{where}: expected a list of steps, got {type(value).__name__}")
         return ()
-    if not value:
+    if not value and in_fragment:
         problems.append(f"{where}: empty; needs at least one step")
     calls: list[StepCall] = []
     for index, entry in enumerate(value, start=1):

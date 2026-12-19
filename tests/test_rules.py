@@ -148,7 +148,7 @@ def test_input_pattern_template(tmp_path):
             ("steps: [convert_units]", "steps: [3]"),
             "rules.tas.steps[1]: expected a step name or one",
         ),
-        (("steps: [convert_units]", "steps: []"), "rules.tas.steps: empty"),
+        (("finish: [convert_units]", "finish: []"), "fragments.finish: empty"),
         (
             ("steps: [convert_units]", "stepz: [convert_units]"),
             "rules.tas.stepz: unknown key; did you mean 'steps'?",
@@ -162,6 +162,12 @@ def test_mistakes_are_named(tmp_path, change, expected):
     assert old in GOOD
     found, _ = problems(write(tmp_path, GOOD.replace(old, new)))
     assert any(p.startswith(expected) for p in found), found
+
+
+@pytest.mark.parametrize("steps", ["steps: []", ""])
+def test_a_rule_without_steps_loads_as_a_draft(tmp_path, steps):
+    rules = load_rule_set(write(tmp_path, GOOD.replace("steps: [convert_units]", steps)))
+    assert rules.rules["tas"].steps == ()
 
 
 def test_the_template_needs_a_place_for_the_name(tmp_path):

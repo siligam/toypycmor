@@ -100,13 +100,17 @@ def _bind(call: StepCall, contract: Contract, findings: list[Finding]) -> BoundS
     return None if problems else BoundStep(found, params, call.position, call.fragment)
 
 
-def validate(contract: Contract, calls: Sequence[StepCall]) -> Pipeline:
+NO_STEPS = "no steps yet (a draft): diagnose lists what the input still lacks"
+
+
+def validate(contract: Contract, calls: Sequence[StepCall], *, draft: bool = False) -> Pipeline:
     """Check ``calls`` against ``contract``; return the bound pipeline or raise
-    ``PipelineError`` listing every problem."""
+    ``PipelineError`` listing every problem. ``draft`` accepts an empty list: every output
+    check is then assumed of the input (what ``diagnose`` shows for a rule without steps)."""
     findings: list[Finding] = []
     bound = [_bind(call, contract, findings) for call in calls]
-    if not calls:
-        findings.append(Finding("steps", "", "no steps"))
+    if not calls and not draft:
+        findings.append(Finding("steps", "", NO_STEPS))
     frequency = contract.variable.frequency
     if frequency not in cv.FILE_NAME_FREQUENCIES:
         writable = ", ".join(cv.FILE_NAME_FREQUENCIES)

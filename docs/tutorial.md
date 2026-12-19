@@ -298,6 +298,11 @@ rules:
       - use: finish
 ```
 
+You can start before you know the steps: a rule with only `compound_name` and `inputs` is a
+draft. `diagnose` checks it against the vocabularies, opens its inputs, and lists everything the
+input still lacks, each with the step that provides it (`time_bounds_present: provided by
+set_time_bounds`). Add steps until that list is empty; `cmorize` refuses a draft.
+
 The input's file name comes from `input_pattern`, and the grid from the top of the rule set.
 The `K` in `{skt: K}` is the units the rule expects; a file in other units is refused, which is
 the safe default for a new rule.

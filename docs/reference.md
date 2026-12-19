@@ -89,7 +89,7 @@ same keys written in the run file. Step parameters are listed with each step und
 |-----|------|---------|------------|
 | `compound_name` | str | **required** | The CMIP7 compound name, `atmos.tas.tavg-h2m-hxy-u.mon.glb`. Its table entry gives the units, attributes and dimensions of the output. |
 | `inputs` | mapping or list | **required** | The named inputs: name to the units the rule expects (`{tisr: J m-2}`), name to an input entry (keys under `rules.<name>.inputs.<input>`), or a list of names. |
-| `steps` | list | **required** | The steps, in order. Each is a built-in step's name, a model step as `module:function`, `{name: parameters}` for a step with parameters, or `{use: fragment}`. |
+| `steps` | list | - | The steps, in order. Each is a built-in step's name, a model step as `module:function`, `{name: parameters}` for a step with parameters, or `{use: fragment}`. Leave it out (or `[]`) while drafting: `diagnose` then lists what the input lacks; `cmorize` refuses. |
 | `grid` | mapping | - | Grid keys for this rule, on top of the rule set's `grid`. |
 | `processing` | mapping | - | Processing choices (keys under `rules.<name>.processing`). |
 

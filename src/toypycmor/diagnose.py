@@ -4,6 +4,8 @@
 reports each one, so a new rule can be fixed in one pass instead of one error at a time:
 
 1. **rule**: the step list validates (steps exist, parameters, requires/provides/invalidates).
+   A rule without steps is a draft: it fails here, but the run still checks the input against
+   every output check, which lists what the steps must do.
 2. **vocabulary**: the identity, grid label and compound name against the CMIP7 vocabularies.
 3. **inputs**: each named input on its own (files, variable, units, years, gaps), then the merge.
    It also says what each input looks like, which is what to compare with the rule.
@@ -11,10 +13,11 @@ reports each one, so a new rule can be fixed in one pass instead of one error at
    Steps the rule wrote itself that changed nothing are named (shared fragments are left out:
    their steps are meant to do nothing for some variables). If the run stops, each later step
    is tried once in front of the failing one; a move that makes the run pass is suggested. The
-   rule itself is never changed. After a good run, chunk hints for the write's memory
-   (``toypycmor.memory``), from the lazy graph: which input chunks each output chunk needs, and
-   warnings for the patterns that run out of memory (all input at once, fan-out, a computed
-   output, very large chunks).
+   rule itself is never changed. A check the input was assumed to meet and doesn't gets the
+   steps that provide it (built-ins and the steps the rule set uses). After a good run, chunk
+   hints for the write's memory (``toypycmor.memory``), from the lazy graph: which input chunks
+   each output chunk needs, and warnings for the patterns that run out of memory (all input at
+   once, fan-out, a computed output, very large chunks).
 
 A failed rule or input stage skips the run (there is nothing to run); a vocabulary problem
 doesn't. Nothing is written, so the checks on the written file are not part of the report.
@@ -30,12 +33,12 @@ import numpy as np
 import xarray as xr
 
 from toypycmor import cv
-from toypycmor.checks import Finding, run_checks
+from toypycmor.checks import CHECKS, Finding, run_checks
 from toypycmor.contract import Contract, Input
 from toypycmor.esmtools import accumulation_mismatch
 from toypycmor.memory import ChunkHints, chunk_hints
-from toypycmor.pipeline import Pipeline, PipelineError, validate
-from toypycmor.rules import Rule, RunConfig
+from toypycmor.pipeline import NO_STEPS, Pipeline, PipelineError, validate
+from toypycmor.rules import Rule, RunConfig, StepCall
 from toypycmor.run import RunError, StepRecord, run
 from toypycmor.sources import (
     TIME_STEPS,
@@ -46,6 +49,8 @@ from toypycmor.sources import (
     merge_inputs,
     open_input,
 )
+from toypycmor.steps.builtin import BUILTIN
+from toypycmor.steps.registry import Step, resolve_step
 
 
 class Status(StrEnum):
@@ -214,10 +219,14 @@ def _summary(spec: Input, ds: xr.Dataset, output: str) -> InputSummary:
 
 
 def _rule_stage(rule: Rule, contract: Contract) -> tuple[Stage, Pipeline | None]:
+    """A rule without steps is a draft: it fails here, but its run still shows the to-do list."""
+    draft = not rule.steps
     try:
-        pipeline = validate(contract, rule.steps)
+        pipeline = validate(contract, rule.steps, draft=draft)
     except PipelineError as err:
         return Stage("rule", Status.FAILED, tuple(err.findings)), None
+    if draft:
+        return Stage("rule", Status.FAILED, (Finding("steps", "", NO_STEPS),)), pipeline
     notes = []
     if pipeline.assumed:
         notes.append("assumed of the input: " + ", ".join(sorted(pipeline.assumed)))
@@ -294,13 +303,23 @@ def diagnose(rule: Rule, config: RunConfig) -> Diagnosis:
     if pipeline is None or ds is None:
         why = "the rule doesn't validate" if pipeline is None else "the inputs didn't open"
         stages.append(Stage("run", Status.SKIPPED, notes=(f"skipped: {why}",)))
+    elif not pipeline.steps:  # a draft: the input against everything; no moves to try
+        try:
+            run(pipeline, ds)
+        except RunError as err:
+            hints = _providers_of(err.findings, config)
+            stages.append(Stage("run", Status.FAILED, tuple(err.findings), hints))
+        else:
+            stages.append(Stage("run", Status.OK, notes=("the input needs no steps",)))
     else:
         try:
             result = run(pipeline, ds)
         except RunError as err:
             record = err.record
-            notes = _unneeded(pipeline, record) + _moves_that_work(
-                rule, contract, pipeline, ds, err
+            notes = (
+                _unneeded(pipeline, record)
+                + _moves_that_work(rule, contract, pipeline, ds, err)
+                + _providers_of(err.findings, config)
             )
             stages.append(Stage("run", Status.FAILED, tuple(err.findings), notes))
         else:
@@ -345,3 +364,29 @@ def _moves_that_work(
             continue
         works.append(f"fix: moving step {labels[later]} before step {stopped} makes the run pass")
     return tuple(works)
+
+
+def _known_steps(config: RunConfig) -> dict[str, Step]:
+    """The built-in steps and every step the rule set names, by the name a rule writes."""
+    calls: list[StepCall] = [c for r in config.rules.values() for c in r.steps]
+    if config.fragments is not None:
+        calls += [c for steps in config.fragments.lists.values() for c in steps]
+    known = dict(BUILTIN)
+    for name in sorted({c.name for c in calls} - known.keys()):
+        known[name] = resolve_step(name)  # validation resolved it already
+    return known
+
+
+def _providers_of(findings: list[Finding], config: RunConfig) -> tuple[str, ...]:
+    """For each check the input was assumed to meet and doesn't, the steps that provide it."""
+    known = _known_steps(config)
+    hints = []
+    for check in dict.fromkeys(f.check for f in findings if f.step == "input"):
+        if CHECKS[check].scope == "input":
+            continue  # about the input files and the rule's inputs; no step provides it
+        steps = [name for name, s in known.items() if check in s.provides]
+        if steps:
+            hints.append(f"{check}: provided by {', '.join(steps)}")
+        else:
+            hints.append(f"{check}: no built-in step provides it; write a model step")
+    return tuple(hints)

@@ -12,6 +12,7 @@ from toypycmor.cli import main
 from toypycmor.contract import CompoundName, ModelSetup
 from toypycmor.contract.variable import VariableSpec
 from toypycmor.diagnose import InputSummary, Status, diagnose
+from toypycmor.pipeline import NO_STEPS
 from toypycmor.rules import RunConfig
 from toypycmor.sources import TIME_STEPS
 
@@ -240,6 +241,32 @@ def test_an_input_without_units_reads_as_before():
     summary = InputSummary("x", variable="x", sizes=(("time", 2),), dtype="float32")
     assert summary.lines() == ["x", "x(time=2) float32", "units: no units attribute"]
     assert summary.as_dict()["units"] is None
+
+
+@pytest.mark.usefixtures("awiesm3_steps")
+def test_a_draft_gets_the_input_checked_against_everything(xios_files):
+    # A rule without steps: the run still shows what the input lacks, and for each check, the
+    # step that provides it, from the built-ins and the steps the rule set uses (xios_time).
+    xios_files("atm_remapped_1m_2t_1m", {"2t": "K"})
+    draft = dataclasses.replace(RULES["tas"], steps=())
+    found = diagnose(draft, config(xios_files, rules=RULES))
+    assert found["rule"].status is Status.FAILED
+    assert [str(f) for f in found["rule"].findings] == [f"steps: {NO_STEPS}"]
+    assert found["inputs"].status is Status.OK
+    run = found["run"]
+    assert run.status is Status.FAILED
+    assert {f.check for f in run.findings} >= {"output_present", "time_bounds_present"}
+    assert "time_bounds_present: provided by set_time_bounds" in run.notes
+    assert "dimensions_correct: provided by awiesm3.steps:xios_time" in run.notes
+    assert "output_present: provided by rename_to_output, linear_combination" in run.notes
+    assert not found.ok
+
+
+def test_a_check_no_step_provides_says_so(xios_files):
+    xios_files("atm_remapped_1m_2t_1m", {"2t": "K"})
+    draft = dataclasses.replace(RULES["tas"], steps=())
+    notes = diagnose(draft, config(xios_files))["run"].notes  # no rule set: built-ins only
+    assert "dimensions_correct: no built-in step provides it; write a model step" in notes
 
 
 @pytest.mark.usefixtures("awiesm3_steps")

@@ -6,7 +6,7 @@ from conftest import EXAMPLES, GRID, IDENTITY, MODEL, RULES
 from toypycmor.checks import CHECKS, Status, run_checks
 from toypycmor.contract import CompoundName, Input, InputSpec, build_contract
 from toypycmor.contract.variable import VariableSpec
-from toypycmor.pipeline import PipelineError, validate, validate_rule
+from toypycmor.pipeline import NO_STEPS, PipelineError, validate, validate_rule
 from toypycmor.rules import StepCall, load_rule_set
 
 TAIL = [
@@ -186,7 +186,13 @@ def test_the_rule_is_named_in_the_error(tmp_path):
 
 
 def test_empty_list(tas_contract):
-    assert findings(tas_contract, []) == ["steps: no steps"]
+    assert findings(tas_contract, []) == [f"steps: {NO_STEPS}"]
+
+
+def test_a_draft_assumes_every_output_check_of_the_input(tas_contract):
+    pipeline = validate(tas_contract, [], draft=True)
+    applicable = {n for n, c in CHECKS.items() if c.scope == "output"} - pipeline.not_applicable
+    assert pipeline.steps == () and applicable <= pipeline.assumed
 
 
 @pytest.mark.parametrize("which", ["tas_contract", "rsut_contract", "ta_contract"])

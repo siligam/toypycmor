@@ -8,6 +8,7 @@ import xarray as xr
 from conftest import IDENTITY, MODEL, RULES, XIOS_PLEV_HPA, write_run
 
 from toypycmor.cmorize import cmorize
+from toypycmor.pipeline import PipelineError
 from toypycmor.rules import RunConfig, load_run
 from toypycmor.run import RunError
 from toypycmor.sources import InputError
@@ -63,6 +64,14 @@ def test_a_gap_stops_before_any_step(xios_files, tmp_path):
     xios_files("atm_remapped_1m_2t_1m", {"2t": "K"}, drop=("2000-07",))
     with pytest.raises(InputError, match="missing 2000-07"):
         cmorize(RULES["tas"], config(xios_files, tmp_path))
+    assert not (tmp_path / "cmor").exists()
+
+
+def test_a_draft_is_refused(xios_files, tmp_path):
+    xios_files("atm_remapped_1m_2t_1m", {"2t": "K"})
+    draft = dataclasses.replace(RULES["tas"], steps=())
+    with pytest.raises(PipelineError, match="no steps yet"):
+        cmorize(draft, config(xios_files, tmp_path))
     assert not (tmp_path / "cmor").exists()
 
 
