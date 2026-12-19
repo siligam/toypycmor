@@ -345,6 +345,10 @@ into the CF `history` attribute when the file is written.
   2001-11`), stepping through the data's own calendar, for daily, monthly and yearly input. The model's global
   attributes are dropped; variable attributes (units) are kept. (`xr.merge(combine_attrs="drop")` drops both.)
 - **Run file:** `model: accumulation_period` (and optionally `finished_config`), `input: directory, years, units` (the model's units table) and `output: root, time_units`, paths relative to the run file.
+  `input.years` are required, or taken from the run's esm-tools `finished_config` (`general.initial_date` up to
+  `final_date`); with neither, the run file is refused. The gap check covers exactly those years, so a missing
+  first or last year, or a run still writing its last one, is named, not written as a shorter file. Years given
+  outside the configuration's dates get a warning. (In Python, `RunConfig(years=None)` still means "every file".)
   `cmorize(rule, run)` does validation, the vocabulary check, input, run and write, in that order: everything that
   can be checked without data is checked before the files are opened.
 - **Output:** `write(ds, contract, root)`. The contract is checked against the vocabularies and the data against every

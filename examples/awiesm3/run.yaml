@@ -12,10 +12,11 @@ model:
   # LR: TSTEP=3600 with output every step, so accumulated fields span 1 hour
   # (pycmor awi-esm3-lr-variables/profile.yaml: accumulation_seconds: 3600). HR differs (6 h).
   accumulation_period: 1 hour
-  # finished_config: path/to/config/pi_finished_config.yaml   # optional: warns if the period disagrees
+  # finished_config: path/to/config/pi_finished_config.yaml   # optional: gives the run's years; warns if they or the period disagree
 
 input:
   directory: demo/outdata          # relative to this file; make_demo_input.py writes it
+  years: [2000, 2001]              # first and last year; without them, the finished_config's
   units: awiesm3.units:XIOS        # units for variables the files leave without
 
 output:

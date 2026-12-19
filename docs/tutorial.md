@@ -50,10 +50,11 @@ identity:
 
 model:
   accumulation_period: 1 hour    # LR: TSTEP=3600, output every step
-  # finished_config: path/to/config/pi_finished_config.yaml   # optional: warns if the period disagrees
+  # finished_config: path/to/config/pi_finished_config.yaml   # optional: the run's years and period
 
 input:
   directory: demo/outdata
+  years: [2000, 2001]            # or, without them, the years of finished_config
   units: awiesm3.units:XIOS
 
 output:
@@ -217,14 +218,19 @@ Take away one year of `tsr` and diagnose again:
 ```
 ...
   inputs     failed
-    input (tisr, tsr): inputs tisr, tsr don't share their coordinates: time_counter: tisr 24 values, 2000-01-16 .. 2001-12-16; tsr 12 values, 2000-01-16 .. 2000-12-16
-  ...
+    input (tsr): input 'tsr': missing 2001-01..2001-12
+...
+    tsr
+      not opened: input 'tsr': missing 2001-01..2001-12
   run        skipped
     note: skipped: the inputs didn't open
   not checked: the written file (diagnose writes nothing)
 ```
 
-The inputs are not cut to their common part. Other problems are named the same way:
+The run file's `years` say which months must be there, so a year missing at the start or the
+end is named like one in the middle. That is why a run file must give them, or name the run's
+`finished_config`, whose dates are then used. The inputs are not cut to their common part.
+Other problems are named the same way:
 
 | Problem | Reported as |
 |---|---|

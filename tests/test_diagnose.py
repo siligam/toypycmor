@@ -134,7 +134,11 @@ def test_a_failed_run_suggests_a_move_that_works(xios_files):
 
 
 def _run_file(tmp_path, xios_files):
-    inputs = {"directory": str(xios_files.directory), "units": "awiesm3.units:XIOS"}
+    inputs = {
+        "directory": str(xios_files.directory),
+        "years": [2000, 2001],
+        "units": "awiesm3.units:XIOS",
+    }
     return write_run(tmp_path, input=inputs, output={"root": "cmor"})
 
 

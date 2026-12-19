@@ -14,7 +14,9 @@ from toypycmor.esmtools import (
     ConfigMismatchWarning,
     accumulation_mismatch,
     accumulation_seconds,
+    run_years,
     warn_on_mismatch,
+    years_mismatch,
 )
 from toypycmor.rules import RuleError, RunConfig, load_run
 
@@ -146,3 +148,70 @@ def test_cmorize_warns_before_it_runs(xios_files, tmp_path):
     )
     with pytest.warns(ConfigMismatchWarning, match="wrong period"):
         cmorize(RSUT, run, version="v20261218")
+
+
+# The real run's dates (awiesm3-v3.5.0-cc/pi, general section): the year 1850.
+GENERAL = "general:\n  initial_date: '1850-01-01T00:00:00'\n  final_date: '1851-01-01T00:00:00'\n"
+
+
+@pytest.mark.parametrize(
+    "dates, years",
+    [
+        (("1850-01-01T00:00:00", "1851-01-01T00:00:00"), (1850, 1850)),
+        (("1850-01-01", "1900-01-01"), (1850, 1899)),  # final_date: the day after the last
+        (("1850-01-01", "1899-12-31"), (1850, 1899)),
+        (("2000-07-01", "2002-03-01T00:00:00"), (2000, 2002)),
+    ],
+)
+def test_the_run_years_come_from_the_general_dates(tmp_path, dates, years):
+    text = f"general:\n  initial_date: '{dates[0]}'\n  final_date: '{dates[1]}'\n"
+    assert run_years(config_file(tmp_path, text)) == years
+
+
+@pytest.mark.parametrize(
+    "text, message",
+    [
+        (OIFS_LR, "general.initial_date is None, expected a date"),
+        ("general:\n  initial_date: soon\n  final_date: '1851-01-01'\n", "initial_date is 'soon'"),
+        ("general:\n  initial_date: '1851-01-01'\n  final_date: '1851-01-01'\n", "not after"),
+    ],
+)
+def test_run_years_that_cannot_be_read_say_why(tmp_path, text, message):
+    with pytest.raises(ValueError, match=message):
+        run_years(config_file(tmp_path, text))
+
+
+def test_input_years_come_from_the_configuration_when_the_run_file_has_none(tmp_path):
+    config_file(tmp_path, OIFS_LR + GENERAL)
+    path = write_run(
+        tmp_path,
+        model={"accumulation_period": "1 hour", "finished_config": "pi_finished_config.yaml"},
+        input={"directory": "outdata"},
+    )
+    assert load_run(path).years == (1850, 1850)
+
+
+def test_a_run_file_without_years_or_configuration_is_refused(tmp_path):
+    with pytest.raises(RuleError) as info:
+        load_run(write_run(tmp_path, input={"directory": "outdata"}))
+    assert info.value.problems == [
+        "input.years: missing; give [first, last], or model.finished_config to use the run's dates"
+    ]
+    config_file(tmp_path, OIFS_LR)  # a configuration without dates
+    path = write_run(
+        tmp_path, model={"finished_config": "pi_finished_config.yaml"}, input={"directory": "x"}
+    )
+    with pytest.raises(RuleError, match=r"input\.years: not set, and model\.finished_config: "):
+        load_run(path)
+
+
+def test_years_outside_the_run_are_noticed(tmp_path):
+    setup = model(tmp_path, text=OIFS_LR + GENERAL)
+    assert years_mismatch(setup, (1850, 1850)) is None
+    assert years_mismatch(setup, None) is None
+    assert years_mismatch(setup, (1849, 1850)) == (
+        "input.years [1849, 1850] reach outside the run: pi_finished_config.yaml says "
+        "1850..1850 (general.initial_date .. final_date)"
+    )
+    with pytest.warns(ConfigMismatchWarning, match="reach outside the run"):
+        warn_on_mismatch(setup, (1850, 1851))

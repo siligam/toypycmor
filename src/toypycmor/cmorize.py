@@ -19,7 +19,7 @@ def cmorize(
     """
     if config.input_dir is None or config.output_root is None:
         raise ValueError("the run file needs input.directory and output.root")
-    warn_on_mismatch(config.model)
+    warn_on_mismatch(config.model, config.years)
     contract = rule.contract(config.identity, config.model)
     pipeline = validate_rule(rule, contract)
     problems = cv.check_contract(contract)

@@ -44,14 +44,14 @@ and every problem in a file is reported at once, with the path of its key.
 | Key | Type | Default | What it is |
 |-----|------|---------|------------|
 | `accumulation_period` | str | - | How long the model accumulates radiation and precipitation before each output: the time step times the output frequency (`1 hour`). `deaccumulate` divides by it. |
-| `finished_config` | str | - | The run's esm-tools `finished_config.yaml`, relative to the run file. `diagnose` and `cmorize` warn when its period disagrees with `accumulation_period`. |
+| `finished_config` | str | - | The run's esm-tools `finished_config.yaml`, relative to the run file. Its `general.initial_date` .. `final_date` give `input.years` when those are not set; `diagnose` and `cmorize` warn when the years or the period disagree with it. |
 
 ### `input`
 
 | Key | Type | Default | What it is |
 |-----|------|---------|------------|
 | `directory` | str | **required** | Folder of the model's output files, relative to the run file. |
-| `years` | list of int | - | First and last year to read, `[2000, 2009]`. Default: every time step in the files; years the files don't have are an error. |
+| `years` | list of int | - | First and last year to read, `[2000, 2009]`. Without them, the years of `model.finished_config`; with neither, the run file is refused, so a missing first or last year can't go unnoticed. Years the files don't have are an error. |
 | `units` | str | - | The model's units table as `module:name` (`awiesm3.units:XIOS`): units for variables whose files have none. Never replaces units a file has. |
 
 ### `output`

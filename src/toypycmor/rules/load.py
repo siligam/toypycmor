@@ -21,10 +21,10 @@ where the files are. It names its rule set, or holds the rule set itself::
       license_id: CC-BY-4.0           # optional here, required to write
     model:                            # optional: how the model wrote its output
       accumulation_period: 1 hour     # for deaccumulate; the time step times the output frequency
-      finished_config: ../config/pi_finished_config.yaml   # optional: compared with the period
+      finished_config: ../config/pi_finished_config.yaml   # optional: the run's years and period
     input:                            # optional here, required to run
       directory: outdata/oifs         # relative to the run file
-      years: [2000, 2009]             # optional: first and last year
+      years: [2000, 2009]             # first and last year; or from model.finished_config
       units: awiesm3.units:XIOS       # optional: model units table for files without units
     output:                           # optional here, required to run
       root: cmorized                  # relative to the run file
@@ -74,6 +74,7 @@ from toypycmor.contract import (
     TableError,
     VariableSpec,
 )
+from toypycmor.esmtools import run_years
 from toypycmor.rules.model import Fragments, Rule, RuleSet, RunConfig, StepCall
 from toypycmor.rules.yamlio import read_yaml
 from toypycmor.schema import path as _path
@@ -118,8 +119,9 @@ class _ModelSection:
     """How long the model accumulates radiation and precipitation before each output: the time
     step times the output frequency (``1 hour``). ``deaccumulate`` divides by it."""
     finished_config: str | None = None
-    """The run's esm-tools ``finished_config.yaml``, relative to the run file. ``diagnose`` and
-    ``cmorize`` warn when its period disagrees with ``accumulation_period``."""
+    """The run's esm-tools ``finished_config.yaml``, relative to the run file. Its
+    ``general.initial_date`` .. ``final_date`` give ``input.years`` when those are not set;
+    ``diagnose`` and ``cmorize`` warn when the years or the period disagree with it."""
 
 
 @dataclass(frozen=True)
@@ -127,8 +129,9 @@ class _InputSection:
     directory: str
     """Folder of the model's output files, relative to the run file."""
     years: tuple[int, ...] | None = None
-    """First and last year to read, ``[2000, 2009]``. Default: every time step in the files;
-    years the files don't have are an error."""
+    """First and last year to read, ``[2000, 2009]``. Without them, the years of
+    ``model.finished_config``; with neither, the run file is refused, so a missing first or last
+    year can't go unnoticed. Years the files don't have are an error."""
     units: str | None = None
     """The model's units table as ``module:name`` (``awiesm3.units:XIOS``): units for variables
     whose files have none. Never replaces units a file has."""
@@ -520,6 +523,19 @@ def _years(years: tuple[int, ...] | None, problems: list[str]) -> tuple[int, int
     return years[0], years[1]
 
 
+def _run_years(model: ModelSetup | None, problems: list[str]) -> tuple[int, int] | None:
+    """``input.years`` from the esm-tools configuration, or a problem saying they are missing."""
+    if model is None or model.finished_config is None:
+        message = "missing; give [first, last], or model.finished_config to use the run's dates"
+        _problem(problems, "input.years", message)
+        return None
+    try:
+        return run_years(model.finished_config)
+    except ValueError as err:
+        _problem(problems, "input.years", f"not set, and model.finished_config: {err}")
+        return None
+
+
 def load_run(path: str | Path) -> RunConfig:
     """Load a run file: what all rules of a run share, and the rules themselves."""
     path = Path(path)
@@ -536,6 +552,8 @@ def load_run(path: str | Path) -> RunConfig:
     years, units_table = None, None
     if inputs is not None:
         years = _years(inputs.years, problems)
+        if inputs.years is None:
+            years = _run_years(model, problems)
         units_table = inputs.units
         if units_table is not None and not re.fullmatch(r"[\w.]+:\w+", units_table):
             message = f"expected 'module:name' of a units table, got {units_table!r}"

@@ -8,10 +8,16 @@ output_step_freq`` seconds, which is the ``model.accumulation_period`` of the ru
 run file's value stays the one that is used; this module only compares the two, so a period
 copied from another setup is noticed.
 
+The ``general`` section also holds the run's dates: ``initial_date`` (first day) and
+``final_date`` (the day after the last). They give the run file's ``input.years`` when it
+doesn't set them, and are compared with them when it does.
+
 Checked against the AWI-ESM3 LR run ``awiesm3-v3.5.0-cc/pi``: ``oifs.time_step`` 3600 and
-``oifs.output_step_freq`` 1, so one hour. Nothing else is read from the file.
+``oifs.output_step_freq`` 1, so one hour; ``general.initial_date`` 1850-01-01 and
+``final_date`` 1851-01-01, so the year 1850. Nothing else is read from the file.
 """
 
+import re
 import warnings
 from functools import lru_cache
 from pathlib import Path
@@ -40,16 +46,64 @@ def _parse(text: str) -> object:
     return yaml.load(text, Loader=_Loader)
 
 
+def _config(path: Path) -> dict:
+    try:
+        data = _parse(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError) as err:
+        raise ValueError(f"can't read {path}: {err}") from err
+    return data if isinstance(data, dict) else {}  # then every section is missing
+
+
+def run_years(path: Path) -> tuple[int, int]:
+    """First and last year of the run: ``general.initial_date`` up to, not including,
+    ``general.final_date`` (``1850-01-01`` .. ``1851-01-01`` is the year 1850).
+
+    Raises ``ValueError`` saying what is missing or unreadable.
+    """
+    general = _config(path).get("general")
+    dates = []
+    for key in ("initial_date", "final_date"):
+        value = general.get(key) if isinstance(general, dict) else None
+        match = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}):(\d{2}))?", str(value))
+        if value is None or match is None:
+            raise ValueError(f"{path}: general.{key} is {value!r}, expected a date")
+        dates.append([int(g or 0) for g in match.groups()])
+    first, final = dates
+    starts_a_year = final[1:3] == [1, 1] and not any(final[3:])
+    last = final[0] - 1 if starts_a_year else final[0]
+    if last < first[0]:
+        raise ValueError(f"{path}: general.final_date is not after initial_date")
+    return first[0], last
+
+
+def years_mismatch(model: ModelSetup, years: tuple[int, int] | None) -> str | None:
+    """A sentence when ``input.years`` reach outside the run's dates, else ``None``."""
+    if model.finished_config is None or years is None:
+        return None
+    try:
+        first, last = run_years(model.finished_config)
+    except ValueError as err:
+        return f"input.years not checked: {err}"
+    if years[0] < first or years[1] > last:
+        return (
+            f"input.years {list(years)} reach outside the run: {model.finished_config.name} "
+            f"says {first}..{last} (general.initial_date .. final_date)"
+        )
+    return None
+
+
+def mismatches(model: ModelSetup, years: tuple[int, int] | None = None) -> list[str]:
+    """Every way the run file and the esm-tools configuration disagree."""
+    found = [accumulation_mismatch(model), years_mismatch(model, years)]
+    return [m for m in found if m is not None]
+
+
 def accumulation_seconds(path: Path, component: str = COMPONENT) -> float:
     """``time_step * output_step_freq`` of ``component`` in a finished_config.yaml, in seconds.
 
     Raises ``ValueError`` saying what is missing or unreadable.
     """
-    try:
-        data = _parse(path.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError) as err:
-        raise ValueError(f"can't read {path}: {err}") from err
-    section = data.get(component) if isinstance(data, dict) else None
+    section = _config(path).get(component)
     if not isinstance(section, dict):
         raise ValueError(f"{path} has no section {component!r}")
     values = []
@@ -93,8 +147,7 @@ def accumulation_mismatch(model: ModelSetup) -> str | None:
     return None
 
 
-def warn_on_mismatch(model: ModelSetup) -> None:
-    """Raise a ``ConfigMismatchWarning`` for ``accumulation_mismatch``, if there is one."""
-    message = accumulation_mismatch(model)
-    if message is not None:
+def warn_on_mismatch(model: ModelSetup, years: tuple[int, int] | None = None) -> None:
+    """Raise a ``ConfigMismatchWarning`` for each of ``mismatches``."""
+    for message in mismatches(model, years):
         warnings.warn(message, ConfigMismatchWarning, stacklevel=2)

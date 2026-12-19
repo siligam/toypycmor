@@ -35,7 +35,7 @@ import xarray as xr
 from toypycmor import cv
 from toypycmor.checks import CHECKS, Finding, run_checks
 from toypycmor.contract import Contract, Input
-from toypycmor.esmtools import accumulation_mismatch
+from toypycmor.esmtools import mismatches
 from toypycmor.memory import ChunkHints, chunk_hints
 from toypycmor.pipeline import NO_STEPS, Pipeline, PipelineError, validate
 from toypycmor.rules import Rule, RunConfig, StepCall
@@ -290,11 +290,9 @@ def diagnose(rule: Rule, config: RunConfig) -> Diagnosis:
     contract = rule.contract(config.identity, config.model)
     stages = []
     rule_stage, pipeline = _rule_stage(rule, contract)
-    mismatch = accumulation_mismatch(config.model)
-    if mismatch is not None:
-        rule_stage = dataclasses.replace(
-            rule_stage, notes=(*rule_stage.notes, f"warning: {mismatch}")
-        )
+    warnings = tuple(f"warning: {m}" for m in mismatches(config.model, config.years))
+    if warnings:
+        rule_stage = dataclasses.replace(rule_stage, notes=(*rule_stage.notes, *warnings))
     stages += [rule_stage, _vocabulary_stage(contract)]
     inputs_stage, summaries, ds = _inputs_stage(contract, config)
     stages.append(inputs_stage)
