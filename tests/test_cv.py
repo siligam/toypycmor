@@ -204,3 +204,18 @@ def test_the_parent_attributes_are_written_with_their_types():
         _with_parent(source_id="AWI-ESM3-4-2-veg-HR"), tracking_id="x", creation_date=when
     )
     assert other["parent_source_id"] == "AWI-ESM3-4-2-veg-HR"
+
+
+def test_the_universe_pin_is_the_one_the_cmip7_database_was_built_against():
+    import sqlite3
+    from contextlib import closing
+
+    from esgvoc.core.service.configuration.home import EsgvocHome
+
+    db = EsgvocHome.resolve().dbs_project_dir(cv.PROJECT) / f"{cv.DB_VERSION}.db"
+    with closing(sqlite3.connect(db)) as conn:
+        (version,) = conn.execute(
+            "select value from _esgvoc_metadata where key = 'universe_version'"
+        ).fetchone()
+    assert version == cv.UNIVERSE_VERSION
+    assert cv.INSTALL.endswith(f"universe@{version}")

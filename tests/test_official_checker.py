@@ -11,6 +11,7 @@ import re
 import pytest
 from conftest import EXAMPLES, IDENTITY, MODEL, RULES, XIOS_PLEV_HPA, XiosFiles
 
+from toypycmor import cv
 from toypycmor.cmorize import cmorize
 from toypycmor.rules import RunConfig
 
@@ -22,9 +23,9 @@ MANDATORY, WARNING = 3, 2  # the checker's weights; 1 is information
 
 # Finding names with the variable's name replaced by {var}, each with why it is still there.
 KNOWN = {
-    "[COORD011] Horizontal grid coordinates": (
-        "the checker reads registered grids from esgvoc's universe database; toypycmor pins "
-        "only the cmip7 project database, so the checker can't look g271 up here"
+    "[COORD011] Horizontal grid cell count": (
+        "the synthetic grid is 8 x 16; g271 is registered as 192 x 400 (76800 cells). Real "
+        "AWI-ESM3 output on g271 has no findings (Levante, 2026-12-19)"
     ),
 }
 
@@ -51,6 +52,20 @@ def findings(path, variable: str) -> dict[str, list[str]]:
             name = re.sub(rf"'{re.escape(variable)}'", "'{var}'", r.name)
             found[name] = list(r.msgs)
     return found
+
+
+@pytest.fixture(scope="module", autouse=True)
+def universe():
+    """The checker looks grid labels up in esgvoc's universe database; without it COORD011
+    reports a failed lookup instead of checking the grid."""
+    import esgvoc.api as ev
+
+    try:
+        grid = ev.get_term_in_data_descriptor("grid", "g271")
+    except Exception as err:  # esgvoc raises several types when nothing is installed
+        pytest.fail(f"no esgvoc universe database ({err}); run: uv run {cv.INSTALL}")
+    if grid is None:
+        pytest.fail(f"g271 not in the esgvoc universe database; run: uv run {cv.INSTALL}")
 
 
 @pytest.fixture(scope="module")

@@ -103,7 +103,7 @@ details and the limits are in [examples/pycmor-core-atm](examples/pycmor-core-at
 
 ```sh
 uv sync
-uv run esgvoc use cmip7@2.5.11   # the pinned CMIP7 vocabulary database (18 MB, once)
+uv run esgvoc use cmip7@2.5.11 universe@3.4.12   # the pinned vocabulary databases (40 MB, once)
 uv run pytest
 ```
 

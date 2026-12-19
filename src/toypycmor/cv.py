@@ -1,7 +1,9 @@
 """CMIP7 controlled vocabularies, file names and directories, through esgvoc.
 
 The only module that imports esgvoc. The database is pinned (``DB_VERSION``); install it once
-with ``esgvoc use cmip7@2.5.11``. ``ESGVOC_HOME`` moves where esgvoc keeps it.
+with ``esgvoc use cmip7@2.5.11 universe@3.4.12``. ``ESGVOC_HOME`` moves where esgvoc keeps it.
+The universe database (``UNIVERSE_VERSION``, the one the cmip7 database was built against) holds
+the registered grids; toypycmor doesn't read it, the official CMIP7 checker does.
 
 esgvoc's term ids are lowercase (``awi``, ``picontrol``); files use the ``drs_name``
 (``AWI``, ``piControl``). Lookups here go by ``drs_name``, as written in files.
@@ -23,6 +25,8 @@ from toypycmor.data import cmor_table
 
 PROJECT = "cmip7"
 DB_VERSION = "2.5.11"
+UNIVERSE_VERSION = "3.4.12"
+INSTALL = f"esgvoc use {PROJECT}@{DB_VERSION} universe@{UNIVERSE_VERSION}"
 TRACKING_PREFIX = "hdl:21.14107/"
 
 _VARIANT = re.compile(r"^(r\d+)(i\d+)(p\d+)(f\d+)$")
@@ -36,7 +40,7 @@ class CVError(RuntimeError):
 def _api() -> Any:
     import esgvoc.api as ev
 
-    install = f"run: esgvoc use {PROJECT}@{DB_VERSION}"
+    install = f"run: {INSTALL}"
     try:
         project = ev.get_project(PROJECT)
     except Exception as err:  # esgvoc raises several types when nothing is installed

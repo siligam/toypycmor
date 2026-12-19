@@ -21,7 +21,7 @@ toypycmor is a prototype for trying ideas; for production CMORization use
 
 ```sh
 uv sync
-uv run esgvoc use cmip7@2.5.11          # the pinned CMIP7 vocabulary database, once
+uv run esgvoc use cmip7@2.5.11 universe@3.4.12   # the pinned vocabulary databases, once
 uv run python examples/awiesm3/make_demo_input.py
 cd examples/awiesm3
 ```

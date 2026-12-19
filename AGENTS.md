@@ -34,7 +34,7 @@ Paths below are under `src/toypycmor/` unless they start with `tests/`, `docs/` 
 
 ```sh
 uv sync
-uv run esgvoc use cmip7@2.5.11                 # once per machine: the pinned vocabulary database
+uv run esgvoc use cmip7@2.5.11 universe@3.4.12  # once per machine: the pinned vocabulary databases
 uv run pytest                                  # everything, a few seconds
 uv run pytest tests/test_steps.py -k deaccumulate
 uv run pre-commit run --all-files              # ruff check, ruff format --check, ty (notebook included)

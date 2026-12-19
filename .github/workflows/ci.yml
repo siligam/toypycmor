@@ -31,13 +31,14 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --locked
-      # The pinned CMIP7 vocabulary database (18 MB). The key names the version, so a new pin
-      # (edit the version here and in the README) downloads a new one.
+      # The pinned vocabulary databases (cmip7 18 MB, universe 22 MB; the checker reads the
+      # registered grids from the universe). The key names the versions, so a new pin (edit
+      # them here, in cv.py and in the README) downloads new ones.
       - uses: actions/cache@v6
         with:
           path: ~/.local/share/esgvoc
-          key: esgvoc-cmip7-2.5.11
-      - run: uv run esgvoc use cmip7@2.5.11
+          key: esgvoc-cmip7-2.5.11-universe-3.4.12
+      - run: uv run esgvoc use cmip7@2.5.11 universe@3.4.12
       - run: uv run pytest
       # The tutorial's commands, on synthetic data: they must keep working.
       - name: Tutorial

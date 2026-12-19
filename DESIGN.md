@@ -136,8 +136,10 @@ data request doesn't (height2m = 2 m, the plev19 values). AWI production uses th
 request API is only needed later, to check that a compound name is actually requested.
 
 **Controlled vocabularies, file names and directories** come from esgvoc 7.4.0 with the database pinned
-(`cmip7` 2.5.11, installed with `esgvoc use cmip7@2.5.11`, under `ESGVOC_HOME` if set). Only `toypycmor.cv` imports
-esgvoc, and it refuses another database version. It gives the terms, the 29 required global attributes, file name and
+(`cmip7` 2.5.11, installed with `esgvoc use cmip7@2.5.11 universe@3.4.12`, under `ESGVOC_HOME` if set). Only
+`toypycmor.cv` imports esgvoc, and it refuses another database version. The universe database, the version the cmip7
+database records it was built against, holds the registered grids (`g271`: 192 x 400 = 76800 cells); toypycmor doesn't
+read it, but the official checker looks the grid label up there and checks the file's cell count. It gives the terms, the 29 required global attributes, file name and
 directory, and esgvoc's global-attribute validator. Nothing hand-written for CVs.
 
 `cv.check_contract` checks a contract before any data is read: every identity term (by the name used in files,
