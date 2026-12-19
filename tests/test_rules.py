@@ -298,3 +298,15 @@ def test_a_rule_grid_written_as_text_is_reported_not_a_crash(tmp_path):
     text = GOOD.replace("    inputs:", "    grid: g271\n    inputs:", 1)
     found, _ = problems(write(tmp_path, text))
     assert found == ["rules.tas.grid: expected a mapping, got str 'g271'"]
+
+
+def test_time_stamps_must_be_start_middle_or_end(tmp_path):
+    inputs = {"directory": "outdata", "years": [2000, 2001]}
+    assert (
+        load_run(write_run(tmp_path, input={**inputs, "time_stamps": "end"})).time_stamps == "end"
+    )
+    with pytest.raises(RuleError) as info:
+        load_run(write_run(tmp_path, input={**inputs, "time_stamps": "centre"}))
+    assert info.value.problems == [
+        "input.time_stamps: expected one of start, middle, end, got 'centre'"
+    ]

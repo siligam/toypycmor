@@ -53,6 +53,7 @@ and every problem in a file is reported at once, with the path of its key.
 | `directory` | str | **required** | Folder of the model's output files, relative to the run file. |
 | `years` | list of int | - | First and last year to read, `[2000, 2009]`. Without them, the years of `model.finished_config`; with neither, the run file is refused, so a missing first or last year can't go unnoticed. Years the files don't have are an error. |
 | `units` | str | - | The model's units table as `module:name` (`awiesm3.units:XIOS`): units for variables whose files have none. Never replaces units a file has. |
+| `time_stamps` | str | - | Where in its period each time value sits, `start`, `middle` or `end`, for files without time bounds. Needed only when a value falls on a period boundary (2000-02-01 for monthly data), which could be either end; files with bounds don't need it. |
 
 ### `output`
 

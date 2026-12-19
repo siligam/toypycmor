@@ -48,6 +48,7 @@ from toypycmor.sources import (
     load_units_table,
     merge_inputs,
     open_input,
+    stamps_for,
 )
 from toypycmor.steps.builtin import BUILTIN
 from toypycmor.steps.registry import Step, resolve_step
@@ -80,7 +81,8 @@ class TimeSummary:
     """The bounds variable the frequency was read from, ``time steps`` without bounds."""
     calendar: str | None = None
     moved: int = 0
-    """Time values that sat elsewhere in their bounds cell, moved to its middle."""
+    """Time values moved to the middle of their period: by their bounds, or by
+    ``input.time_stamps`` when the files have none."""
 
     def __str__(self) -> str:
         source = ""
@@ -91,7 +93,7 @@ class TimeSummary:
         calendar = f", {self.calendar}" if self.calendar else ""
         line = f"{self.name}: {self.first} .. {self.last}, {self.frequency}{source}{calendar}"
         if self.moved:
-            line += f"; {self.moved} value(s) moved to the middle of their bounds"
+            line += f"; {self.moved} value(s) moved to the middle of their period"
         return line
 
 
@@ -268,6 +270,7 @@ def _inputs_stage(
                 units=units,
                 units_source=config.units_table or "",
                 period=contract.variable.frequency,
+                time_stamps=stamps_for(contract, config.time_stamps),
             )
         except InputError as err:
             findings.append(Finding("input", spec.name, str(err)))

@@ -235,6 +235,7 @@ Other problems are named the same way:
 | Problem | Reported as |
 |---|---|
 | a month missing in the files | `input 'tsr': missing 2000-07` |
+| monthly means stamped on the 1st, without time bounds | `time 2000-01-01 is on a mon boundary and the files have no time bounds, ...; set input.time_stamps to start or end in the run file` |
 | a file in °C under a rule expecting K | `'2t' says units='degC', but the rule expects 'K'` |
 | no units in the file and none in the units table | `'tisr' has no units attribute; ... add it to the model's units table` |
 | `deaccumulate` left out | `[4 convert_units] ... can't convert 'J m-2' to 'W m-2'` |

@@ -34,6 +34,7 @@ import importlib
 import itertools
 import re
 from collections.abc import Mapping
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -43,8 +44,9 @@ import xarray as xr
 
 from toypycmor.checks.roles import is_datetime_like
 from toypycmor.contract import Contract, Input
+from toypycmor.contract.cell_methods import time_methods
 from toypycmor.contract.variable import APPROX_INTERVAL_DAYS
-from toypycmor.timeaxis import midpoints, next_period, period_start
+from toypycmor.timeaxis import midpoints, next_period, period_bounds, period_start
 from toypycmor.units import UnitsError, parse_units
 
 # ``input_frequency_from`` when there are no time bounds: the frequency is read from the steps.
@@ -147,6 +149,7 @@ def _open(
     units: Mapping[str, str],
     units_source: str,
     period: str | None,
+    time_stamps: str | None = None,
 ) -> xr.Dataset:
     files = find_files(directory, spec)
     opened = [_open_file(f, period) for f in files]
@@ -179,6 +182,8 @@ def _open(
             )
         keep.append(bounds)  # kept for the gap check, dropped after it
     ds = ds[keep]
+    if time is not None and bounds is None and time_stamps != "instant":
+        ds = _place_stamps(ds, time, spec.name, time_stamps, period)
     if "units" not in ds[spec.variable].attrs and spec.variable in units:
         ds[spec.variable] = ds[spec.variable].assign_attrs(units=units[spec.variable])
         ds.encoding["units_assumed"] = {spec.variable: units_source}
@@ -195,6 +200,8 @@ def _open(
             raise InputError(
                 f"input {spec.name!r}: no time steps in {first}-{last} in {len(files)} file(s)"
             )
+        if ds.encoding.get("time_moved"):  # start or end stamps: every value moved
+            ds.encoding["time_moved"] = ds.sizes[time]
     ds.encoding["source_files"] = [str(p) for p in files]
     return ds
 
@@ -332,12 +339,15 @@ def open_input(
     units: Mapping[str, str] | None = None,
     units_source: str = "",
     period: str | None = None,
+    time_stamps: str | None = None,
 ) -> xr.Dataset:
     """One named input: its files, opened lazily, units filled from ``units``, gaps refused.
 
     ``period``: the output frequency (``mon``); input finer than that is chunked by it.
+    ``time_stamps``: where in its period a time value sits, for files without time bounds;
+    ``"instant"`` for output of instantaneous values, whose stamps are not periods.
     """
-    ds = _open(Path(directory), spec, years, units or {}, units_source, period)
+    ds = _open(Path(directory), spec, years, units or {}, units_source, period, time_stamps)
     _check_gaps(ds, spec.name, years, period)
     ds = _to_cell_middles(ds)
     return ds.drop_vars([v for v in ds.data_vars if v != spec.variable])
@@ -349,8 +359,12 @@ def _to_cell_middles(ds: xr.Dataset) -> xr.Dataset:
     bounds = ds[time].attrs.get("bounds") if time is not None else None
     if time is None or bounds not in ds.variables:
         return ds
+    return _move_time(ds, time, midpoints(ds[bounds].values))
+
+
+def _move_time(ds: xr.Dataset, time: str, middles: np.ndarray) -> xr.Dataset:
+    """``time`` set to ``middles``; how many values changed is kept as ``time_moved``."""
     values = ds[time].values
-    middles = midpoints(ds[bounds].values)
     moved = int(np.count_nonzero(values != middles))
     if moved == 0:
         return ds
@@ -363,6 +377,58 @@ def _to_cell_middles(ds: xr.Dataset) -> xr.Dataset:
     out = ds.assign_coords({n: ds[n].copy(data=middles) for n in (time, *copies)})
     out.encoding = {**ds.encoding, "time_moved": moved}
     return out
+
+
+TIME_STAMPS = ("start", "middle", "end")
+
+
+def stamps_for(contract: Contract, time_stamps: str | None) -> str | None:
+    """``time_stamps`` for opening the inputs, ``"instant"`` when the output is instantaneous
+    (``time: point``): a point value's stamp is its time, not a period to place."""
+    return "instant" if "point" in time_methods(contract.variable.cell_methods) else time_stamps
+
+
+def _place_stamps(
+    ds: xr.Dataset, time: str, name: str, stamps: str | None, output: str | None
+) -> xr.Dataset:
+    """Input without bounds: each time value moved to the middle of the period it stands for.
+
+    A value on a period boundary (2000-02-01 00:00 for monthly data) is the start of one period
+    or the end of the one before; the files can't say which, so ``stamps`` (the run file's
+    ``input.time_stamps``) must. Values inside their period are left alone.
+    """
+    values = ds[time].values
+    if values.size == 0:
+        return ds
+    frequency = input_frequency(values, output if output in _PERIODS else "yr")
+    if frequency is None:
+        return ds  # the gap check names it
+    dates = _dates(values)
+    edges = [period_start(t, frequency) == t for t in dates]
+    if stamps in (None, "middle"):
+        if any(edges):
+            t = dates[edges.index(True)]
+            if stamps is None:
+                raise InputError(
+                    f"input {name!r}: time {_stamp(t)} is on a {frequency} boundary and the files "
+                    f"have no time bounds, so it can be the start of a period or the end of the "
+                    f"one before; set input.time_stamps to start or end in the run file"
+                )
+            raise InputError(
+                f"input {name!r}: input.time_stamps is 'middle', but time {_stamp(t)} is on a "
+                f"{frequency} boundary"
+            )
+        return ds
+    if not all(edges):
+        t = dates[edges.index(False)]
+        raise InputError(
+            f"input {name!r}: input.time_stamps is {stamps!r}, but time {_stamp(t)} is not on a "
+            f"{frequency} boundary"
+        )
+    # An end stamp belongs to the period just before it: step back a second to land inside.
+    inside = values - (np.timedelta64(1, "s") if values.dtype.kind == "M" else timedelta(seconds=1))
+    middles = midpoints(period_bounds(values if stamps == "start" else inside, frequency))
+    return _move_time(ds, time, middles)
 
 
 def _describe(values: np.ndarray) -> str:
@@ -409,6 +475,7 @@ def open_inputs(
     *,
     years: tuple[int, int] | None = None,
     units_table: str | None = None,
+    time_stamps: str | None = None,
 ) -> xr.Dataset:
     """Open every named input of the contract, merged into one lazy dataset.
 
@@ -423,6 +490,7 @@ def open_inputs(
             units=units,
             units_source=units_table or "",
             period=contract.variable.frequency,
+            time_stamps=stamps_for(contract, time_stamps),
         )
         for spec in contract.inputs.values()
     ]

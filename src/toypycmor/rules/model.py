@@ -111,6 +111,8 @@ class RunConfig:
     input_dir: Path | None = None
     years: tuple[int, int] | None = None
     units_table: str | None = None
+    time_stamps: str | None = None
+    """Where in its period a time value sits (start, middle, end), for files without bounds."""
     output_root: Path | None = None
     time_units: str = "days since 1850-01-01"
     source: Path | None = None

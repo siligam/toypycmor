@@ -347,8 +347,12 @@ into the CF `history` attribute when the file is written.
   With time bounds, each time value is moved to the middle of its cell before any step runs (copies such as XIOS's
   `time_centered` move with it), and the bounds are then dropped. The output's bounds are rebuilt from the time
   value, so a mean stamped at the end of its period (January at 1 February) would otherwise be written one period
-  late, with every check passing. `diagnose` says how many values moved; XIOS stamps the middle, so none do. Input
-  without bounds is still read by its time values: a value exactly on a period boundary can't be told apart.
+  late, with every check passing. `diagnose` says how many values moved; XIOS stamps the middle, so none do.
+  Without bounds, a value inside its period is read as it is, but one exactly on a period boundary (2000-02-01 for
+  monthly data) is the start of one period or the end of the one before. Such input is refused until the run file
+  says which (`input.time_stamps: start | middle | end`); `start` and `end` move each value to the middle of its
+  period before the years are selected and the gaps checked. Output of instantaneous values (`time: point`) keeps
+  its stamps.
 - **Run file:** `model: accumulation_period` (and optionally `finished_config`), `input: directory, years, units` (the model's units table) and `output: root, time_units`, paths relative to the run file.
   `input.years` are required, or taken from the run's esm-tools `finished_config` (`general.initial_date` up to
   `final_date`); with neither, the run file is refused. The gap check covers exactly those years, so a missing

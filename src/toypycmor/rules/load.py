@@ -26,6 +26,7 @@ where the files are. It names its rule set, or holds the rule set itself::
       directory: outdata/oifs         # relative to the run file
       years: [2000, 2009]             # first and last year; or from model.finished_config
       units: awiesm3.units:XIOS       # optional: model units table for files without units
+      time_stamps: end                # only for files without time bounds: start, middle, end
     output:                           # optional here, required to run
       root: cmorized                  # relative to the run file
       time_units: days since 1850-01-01   # optional
@@ -79,6 +80,7 @@ from toypycmor.rules.model import Fragments, Rule, RuleSet, RunConfig, StepCall
 from toypycmor.rules.yamlio import read_yaml
 from toypycmor.schema import path as _path
 from toypycmor.schema import problem as _problem
+from toypycmor.sources import TIME_STAMPS
 from toypycmor.units import UnitsError, duration_seconds
 
 _STEP_NAME = re.compile(r"[A-Za-z_]\w*|[A-Za-z_][\w.]*:[A-Za-z_]\w*")
@@ -135,6 +137,10 @@ class _InputSection:
     units: str | None = None
     """The model's units table as ``module:name`` (``awiesm3.units:XIOS``): units for variables
     whose files have none. Never replaces units a file has."""
+    time_stamps: str | None = None
+    """Where in its period each time value sits, ``start``, ``middle`` or ``end``, for files
+    without time bounds. Needed only when a value falls on a period boundary (2000-02-01 for
+    monthly data), which could be either end; files with bounds don't need it."""
 
 
 @dataclass(frozen=True)
@@ -555,6 +561,9 @@ def load_run(path: str | Path) -> RunConfig:
         if inputs.years is None:
             years = _run_years(model, problems)
         units_table = inputs.units
+        if inputs.time_stamps is not None and inputs.time_stamps not in TIME_STAMPS:
+            message = f"expected one of {', '.join(TIME_STAMPS)}, got {inputs.time_stamps!r}"
+            _problem(problems, "input.time_stamps", message)
         if units_table is not None and not re.fullmatch(r"[\w.]+:\w+", units_table):
             message = f"expected 'module:name' of a units table, got {units_table!r}"
             _problem(problems, "input.units", message)
@@ -571,6 +580,7 @@ def load_run(path: str | Path) -> RunConfig:
         input_dir=path.parent / inputs.directory if inputs else None,
         years=years,
         units_table=units_table,
+        time_stamps=inputs.time_stamps if inputs else None,
         output_root=path.parent / output.root if output else None,
         time_units=(output.time_units if output else None) or RunConfig.time_units,
         source=path,

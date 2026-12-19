@@ -1,5 +1,7 @@
 """The input edge: files by pattern, lazy, merged exactly, gaps refused by name."""
 
+import dataclasses
+
 import numpy as np
 import pytest
 import xarray as xr
@@ -265,7 +267,9 @@ def test_a_missing_six_hourly_step(tmp_path):
     )
     ds.to_netcdf(tmp_path / "part_000.nc")
     with pytest.raises(InputError, match="missing 2000-01-03T12"):
-        open_input(tmp_path, Input("2t", pattern=r"part_\d+\.nc$"), period="day")
+        open_input(
+            tmp_path, Input("2t", pattern=r"part_\d+\.nc$"), period="day", time_stamps="start"
+        )
 
 
 def months(*pairs):
@@ -387,3 +391,69 @@ def test_years_select_by_the_cell(tmp_path):
     files_with_bounds(tmp_path, cells[:, 1], cells)
     ds = open_parts(tmp_path, years=(2000, 2000))
     assert ds.sizes["time_counter"] == 12
+
+
+# Input without time bounds: a stamp on a period boundary is the start of one period or the
+# end of the one before, and only the run file can say which.
+MONTH_STARTS = [f"{y}-{m:02d}-01" for y in (2000, 2001) for m in range(1, 13)]
+MONTH_ENDS = [*MONTH_STARTS[1:], "2002-01-01"]
+
+
+def _open_stamped(tmp_path, stamps, time_stamps, years=(2000, 2001)):
+    from toypycmor.contract import Input
+
+    one_step_files(tmp_path, stamps)
+    spec = Input("2t", pattern=r"part_\d+\.nc$")
+    return open_input(tmp_path, spec, years=years, period="mon", time_stamps=time_stamps)
+
+
+def test_stamps_on_period_boundaries_need_the_run_file_to_say_which_end(tmp_path):
+    with pytest.raises(
+        InputError, match=r"time 2000-01-01 is on a mon boundary .* set input\.time_stamps"
+    ):
+        _open_stamped(tmp_path, MONTH_STARTS, None)
+
+
+@pytest.mark.parametrize(("stamps", "time_stamps"), [(MONTH_STARTS, "start"), (MONTH_ENDS, "end")])
+def test_start_and_end_stamps_are_moved_into_their_month(tmp_path, stamps, time_stamps):
+    # The end stamp of December 2000 is 2001-01-01: it must count as 2000, for the years too.
+    ds = _open_stamped(tmp_path, stamps, time_stamps, years=(2000, 2000))
+    values = ds["time_counter"].values
+    assert values.size == 12
+    assert str(values[0]) == "2000-01-16T12:00:00.000000000"
+    assert str(values[-1]) == "2000-12-16T12:00:00.000000000"
+    assert ds.encoding["time_moved"] == 12
+
+
+@pytest.mark.parametrize(
+    ("stamps", "time_stamps", "message"),
+    [
+        (
+            MONTH_STARTS,
+            "middle",
+            "time_stamps is 'middle', but time 2000-01-01 is on a mon boundary",
+        ),
+        (
+            [f"2000-{m:02d}-16" for m in range(1, 13)],
+            "end",
+            "time_stamps is 'end', but time 2000-01-16 is not on a mon boundary",
+        ),
+    ],
+)
+def test_stamps_that_contradict_the_run_file_are_refused(tmp_path, stamps, time_stamps, message):
+    with pytest.raises(InputError, match=message):
+        _open_stamped(tmp_path, stamps, time_stamps, years=(2000, 2000))
+
+
+def test_stamps_inside_their_period_need_nothing(tmp_path):
+    ds = _open_stamped(tmp_path, [f"2000-{m:02d}-16" for m in range(1, 13)], None, (2000, 2000))
+    assert "time_moved" not in ds.encoding
+
+
+def test_instantaneous_output_keeps_its_stamps(tas_contract):
+    from toypycmor.sources import stamps_for
+
+    assert stamps_for(tas_contract, "end") == "end"
+    variable = dataclasses.replace(tas_contract.variable, cell_methods="area: mean time: point")
+    point = dataclasses.replace(tas_contract, variable=variable)
+    assert stamps_for(point, None) == "instant"

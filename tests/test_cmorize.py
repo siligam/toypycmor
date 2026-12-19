@@ -160,4 +160,35 @@ def test_diagnose_says_how_many_time_values_moved(xios_files, tmp_path):
     _stamp_at_cell_end(ends("atm_remapped_1m_2t_1m", {"2t": "K"}))
     time = diagnose(RULES["tas"], config(ends, tmp_path)).inputs[0].time
     assert time is not None and time.moved == 24
-    assert str(time).endswith("; 24 value(s) moved to the middle of their bounds")
+    assert str(time).endswith("; 24 value(s) moved to the middle of their period")
+
+
+def _stamp_at_cell_end_without_bounds(paths):
+    """As ``_stamp_at_cell_end``, and the bounds removed: the files no longer say the period."""
+    for path in paths:
+        with xr.open_dataset(path, decode_times=False) as ds:
+            ds = ds.load()
+        ends = ds["time_counter_bounds"].values[:, 1]
+        ds = ds.drop_vars("time_counter_bounds")
+        for name in ("time_counter", "time_centered"):
+            moved = ds[name].copy(data=ends)
+            moved.attrs.pop("bounds", None)
+            moved.encoding.pop("bounds", None)
+            ds[name] = moved
+        ds.to_netcdf(path)
+
+
+@pytest.mark.usefixtures("awiesm3_steps")
+def test_end_stamps_without_bounds_need_the_run_file_and_are_then_not_shifted(xios_files, tmp_path):
+    centred = xios_files("atm_remapped_1m_2t_1m", {"2t": "K"})
+    run = config(xios_files, tmp_path / "a", years=(2000, 2001))
+    expected = cmorize(RULES["tas"], run, version="v20261219")
+    _stamp_at_cell_end_without_bounds(centred)
+    with pytest.raises(InputError, match=r"set input\.time_stamps"):
+        cmorize(RULES["tas"], dataclasses.replace(run, output_root=tmp_path / "b"))
+    ends = dataclasses.replace(run, output_root=tmp_path / "c", time_stamps="end")
+    written = cmorize(RULES["tas"], ends, version="v20261219")
+    assert written.path.name.endswith("_200001-200112.nc")
+    with xr.open_dataset(written.path) as got, xr.open_dataset(expected.path) as want:
+        xr.testing.assert_identical(got["tas"], want["tas"])
+        xr.testing.assert_identical(got["time_bnds"], want["time_bnds"])
