@@ -391,8 +391,11 @@ into the CF `history` attribute when the file is written.
   `missing_value` (1e20, in its own type): CF accepts either, CMIP7's checker (cc-plugin-wcrp) wants both, and the
   `fill_value_set` check asks for both. Coordinates and bounds get neither, and
   bounds no `coordinates` attribute (xarray would list the scalar height on them). The output variable is compressed
-  as CMOR does (deflate level 1, shuffle, one on-disk chunk per time step: netCDF's own chunks span many steps,
-  and writing step by step then recompressed each chunk once per step, 74 s instead of 4 s for 400 MB). How the input was stored (XIOS writes blosc_zstd with one chunk per time
+  as CMOR does (deflate level 1, shuffle). Its on-disk chunks are whole time steps, as many as make 4 MiB, and at
+  most 64 chunks: CMIP7 wants chunks of at least 4 MiB unless there is one, and the whole chunk index before the
+  data, and HDF5's first index node holds 64 (the official checker found both, tried up to 183 chunks). The Dask
+  chunks are cut the same way along time before writing: netCDF chunks spanning several Dask chunks are recompressed
+  once per Dask chunk (74 s instead of 4 s for 400 MB on Levante). A small file is one chunk. How the input was stored (XIOS writes blosc_zstd with one chunk per time
   step, which netCDF refuses to write back) is dropped from every variable.
 
 Possible later, when the core is settled: all-or-nothing output per rule with a manifest, a run

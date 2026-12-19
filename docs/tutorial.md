@@ -172,7 +172,7 @@ rule rsut -> atmos.rsut.tavg-u-hxy-u.mon.glb
     tsr
       ...
   run        ok
-    note: chunks: each of 2 output chunks (up to 6.00 kiB) needs 2 input chunks (12.00 kiB); input chunks up to 6.00 kiB
+    note: chunks: the one output chunk (12.00 kiB) needs all 4 input chunks (24.00 kiB); input chunks up to 6.00 kiB
     steps that ran:
       1 linear_combination: +output_present, units_known  [2 ms]
       2 xios_time: +dimensions_correct  [6 ms]
@@ -207,8 +207,10 @@ Four stages:
   it was; for a step of the rule itself (not from a fragment) the run stage adds a note asking
   whether it is needed. If the run stops, `diagnose` tries each later step once in front of the
   failing one and adds a `fix:` note for each move that makes the run pass. After a good run
-  the `chunks:` note reads the lazy graph: each output chunk traced back to the input chunks
-  it needs (here one file per year and input). It gives no peak number (DESIGN.md says why),
+  the `chunks:` note reads the lazy graph, cut as `write` will store it: each output chunk traced
+  back to the input chunks it needs. `write` stores whole time steps, at least 4 MiB a chunk;
+  this example is smaller than that, so it is one chunk and needs all four input files, which is
+  no warning at this size. It gives no peak number (DESIGN.md says why),
   but warns for the patterns that run out of memory. Daily input for a monthly variable is chunked by month, not by
   file, so each monthly output reads only its own month; with one chunk per year, the
   workers of a distributed cluster would each copy whole years.

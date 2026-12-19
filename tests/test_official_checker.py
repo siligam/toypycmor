@@ -26,12 +26,6 @@ KNOWN = {
         "the checker reads registered grids from esgvoc's universe database; toypycmor pins "
         "only the cmip7 project database, so the checker can't look g271 up here"
     ),
-    "[FILE004a] Internal packing : Consolidated internal metadata": (
-        "the chunk index is written after the data; goes with the chunk layout below"
-    ),
-    "[FILE004d] Internal packing : Data variable chunking ('{var}')": (
-        "one chunk per time step; CMIP7 wants chunks of at least 4 MiB, or one chunk"
-    ),
     "[ATTR001] Variable '{var}' attribute 'cell_measures' existence": (
         "the CMIP7 cell measures table is not vendored yet"
     ),

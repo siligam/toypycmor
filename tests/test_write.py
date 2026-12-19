@@ -2,6 +2,7 @@
 
 import dataclasses
 
+import dask.array
 import netCDF4
 import numpy as np
 import pytest
@@ -10,10 +11,11 @@ from conftest import IDENTITY
 from test_steps import CASES, inputs, pipeline, snapshot
 
 from toypycmor import cv
+from toypycmor import write as write_module
 from toypycmor.checks import run_checks
 from toypycmor.contract import build_contract
 from toypycmor.run import run
-from toypycmor.write import WriteError, write
+from toypycmor.write import MAX_CHUNKS, MIN_CHUNK_BYTES, WriteError, steps_per_chunk, write
 
 
 def files(root):
@@ -71,9 +73,8 @@ def test_the_file_on_disk(make_xios, tmp_path):
         filters = nc["tas"].filters()
         assert (filters["zlib"], filters["complevel"], filters["shuffle"]) == (True, 1, True)
         assert not nc["lat"].filters()["zlib"]  # coordinates stay uncompressed, as with CMOR
-        # One chunk per time step: netCDF's own choice spans many steps, and the step-by-step
-        # write then recompresses each chunk once per step (74 s instead of 4 s on 400 MB).
-        assert nc["tas"].chunking() == [1, *nc["tas"].shape[1:]]
+        # A small file is one chunk: CMIP7 wants chunks of at least 4 MiB unless there's one.
+        assert nc["tas"].chunking() == list(nc["tas"].shape)
 
 
 @pytest.mark.usefixtures("awiesm3_steps")
@@ -232,3 +233,43 @@ def test_the_input_is_read_once(tas_contract, make_cmorized, tmp_path):
     ds["tas"] = ds["tas"].copy(data=lazy)
     write(ds, tas_contract, tmp_path)
     assert len(reads) == 2  # two chunks of 12 months, each read once
+
+
+@pytest.mark.parametrize(
+    ("shape", "per"),
+    [
+        ((24, 8, 16), 24),  # small: one chunk
+        ((24, 720, 1440), 2),  # 4.1 MB a step: two steps make 4 MiB
+        ((12, 19, 720, 1440), 1),  # 79 MB a step: one step is enough
+        ((8760, 720, 1440), 137),  # hourly for a year: 64 chunks at most
+        ((0, 4, 4), 1),
+    ],
+)
+def test_steps_per_chunk(shape, per):
+    da = xr.DataArray(dask.array.zeros(shape, chunks=-1), dims=("time", *"zyx"[-len(shape) + 1 :]))
+    assert steps_per_chunk(da, "time", 4) == per
+    if shape[0]:
+        chunks = -(-shape[0] // per)
+        assert chunks <= MAX_CHUNKS
+        assert chunks == 1 or 4 * per * da.size // shape[0] >= MIN_CHUNK_BYTES
+
+
+@pytest.mark.usefixtures("awiesm3_steps")
+def test_dask_chunks_match_the_files_chunks(make_xios, tmp_path, monkeypatch):
+    """netCDF chunks spanning several Dask chunks are rewritten once per Dask chunk: 74 s
+    instead of 4 s for 400 MB on Levante. Two steps a chunk here, input one step a chunk."""
+    monkeypatch.setattr(write_module, "MIN_CHUNK_BYTES", 2 * 8 * 16 * 4)
+    p, result = produce("tas", make_xios)
+    ds = result.dataset.chunk({"time": 1})
+    seen = []
+    real = xr.Dataset.to_netcdf
+
+    def spy(self, *args, **kwargs):
+        seen.append(self["tas"].chunks[0])
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(xr.Dataset, "to_netcdf", spy)
+    written = write(ds, p.contract, tmp_path)
+    assert set(seen[0]) == {2}
+    with netCDF4.Dataset(written.path) as nc:
+        assert nc["tas"].chunking() == [2, *nc["tas"].shape[1:]]

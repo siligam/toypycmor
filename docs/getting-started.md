@@ -184,7 +184,7 @@ rule ts -> atmos.ts.tavg-u-hxy-u.mon.glb
   rule       ok
 ...
   run        ok
-    note: chunks: each of 2 output chunks (up to 6.00 kiB) needs 1 input chunk (6.00 kiB); input chunks up to 6.00 kiB
+    note: chunks: the one output chunk (12.00 kiB) needs all 2 input chunks (12.00 kiB); input chunks up to 6.00 kiB
     steps that ran:
       1 xios_time: +dimensions_correct  [4 ms]
       2 rename_to_output: +output_present  [0 ms]

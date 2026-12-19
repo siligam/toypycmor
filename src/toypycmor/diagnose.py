@@ -52,6 +52,7 @@ from toypycmor.sources import (
 )
 from toypycmor.steps.builtin import BUILTIN
 from toypycmor.steps.registry import Step, resolve_step
+from toypycmor.write import as_written
 
 
 class Status(StrEnum):
@@ -331,7 +332,8 @@ def diagnose(rule: Rule, config: RunConfig) -> Diagnosis:
             stages.append(Stage("run", Status.FAILED, tuple(err.findings), notes))
         else:
             record = result.record
-            chunks = chunk_hints(ds, result.dataset, contract.output_name)
+            written = as_written(result.dataset, contract)  # the chunks write will use
+            chunks = chunk_hints(ds, written, contract.output_name)
             notes = _unneeded(pipeline, record)
             if chunks is not None:
                 notes += (str(chunks), *(f"warning: {w}" for w in chunks.warnings))

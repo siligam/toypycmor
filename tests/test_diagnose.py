@@ -113,7 +113,9 @@ def test_the_chunk_hints(xios_files):
     tas = RULES["tas"]
     found = diagnose(tas, config(xios_files))
     assert found.chunks is not None
-    assert found.chunks.inputs_per_chunk == 1  # one file per year, one chunk per file
+    # Read as write stores it: two years of 8 x 16 are under 4 MiB, so one chunk, which needs
+    # both files (one chunk each); no warning for that at this size.
+    assert (found.chunks.output_chunks, found.chunks.inputs_per_chunk) == (1, 2)
     assert str(found.chunks) in found["run"].notes
     assert not any(n.startswith("warning: ") for n in found["run"].notes)
 

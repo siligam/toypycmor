@@ -6,6 +6,7 @@ import pytest
 import xarray as xr
 from test_steps import inputs, pipeline
 
+from toypycmor import memory
 from toypycmor.memory import chunk_hints
 from toypycmor.run import run
 
@@ -80,11 +81,14 @@ def test_an_anomaly_of_one_of_two_inputs(make_xios):
     assert found.warnings[0].startswith("every output chunk needs all 2 input chunks it depends on")
 
 
-def test_one_chunk_for_all_of_time(make_xios):
+def test_one_chunk_for_all_of_time(make_xios, monkeypatch):
     raw = lazy(make_xios({"tas": "K"}), time_counter=6)
     found = chunk_hints(raw, raw.chunk({"time_counter": -1}), "tas")
     assert found is not None
     assert (found.output_chunks, found.inputs_per_chunk) == (1, 4)
+    # 12 kiB in one chunk is how write stores a small output: no warning.
+    assert found.small_single_chunk and found.warnings == ()
+    monkeypatch.setattr(memory, "MIN_CHUNK_BYTES", 1024)  # as if 12 kiB were large
     assert found.warnings[0].startswith("every output chunk needs all 4 input chunks")
 
 

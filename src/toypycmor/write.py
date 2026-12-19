@@ -124,17 +124,45 @@ _STORAGE = frozenset(
 OUTPUT_COMPRESSION = {"zlib": True, "complevel": 1, "shuffle": True}  # as CMOR writes
 
 
-def _one_chunk_per_step(da: xr.DataArray, time: str | None) -> dict:
-    """On-disk chunks of one time step, every other dimension whole, as CMOR writes.
+# CMIP7 file rules (checker FILE004d, FILE004a): data chunks of at least 4 MiB unless there is
+# only one, and the whole chunk index before the first data chunk. HDF5's first index node
+# holds 64 chunks; with more, the next node is written after data and the file fails.
+MIN_CHUNK_BYTES = 4 * 1024 * 1024
+MAX_CHUNKS = 64
 
-    Without them netCDF picks chunks spanning many steps (32 months of a 720 x 1440 field), and
-    dask writes one step at a time: each compressed chunk is then rewritten once per step under
-    the file lock. On a 4-worker cluster that made a 400 MB write take 74 s instead of 4 s, and
-    the file 1.5 GB (the old copies stay in it).
+
+def steps_per_chunk(da: xr.DataArray, time: str, itemsize: int) -> int:
+    """Time steps in one on-disk chunk of ``da``: enough for 4 MiB, at most 64 chunks."""
+    steps = da.sizes[time]
+    step_bytes = itemsize * (da.size // steps if steps else 0)
+    for_size = -(-MIN_CHUNK_BYTES // step_bytes) if step_bytes else steps
+    return max(1, min(steps, max(for_size, -(-steps // MAX_CHUNKS))))
+
+
+def _storage_chunks(da: xr.DataArray, time: str | None, itemsize: int) -> xr.DataArray:
+    """``da`` with on-disk chunks of whole time steps (every other dimension whole), and its
+    Dask chunks the same along time.
+
+    The Dask chunks must match: netCDF chunks spanning several Dask chunks are compressed and
+    rewritten once per Dask chunk under the file lock (a 400 MB write on 4 workers took 74 s
+    instead of 4 s, and the file grew to 1.5 GB with the old copies).
     """
     if time is None or time not in da.dims:
-        return {}
-    return {"chunksizes": tuple(1 if d == time else da.sizes[d] for d in da.dims)}
+        da.encoding["chunksizes"] = da.shape  # one chunk
+        return da
+    per = steps_per_chunk(da, time, itemsize)
+    if da.chunks is not None:
+        da = da.chunk({time: per})
+    da.encoding["chunksizes"] = tuple(per if d == time else da.sizes[d] for d in da.dims)
+    return da
+
+
+def as_written(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
+    """``ds`` with the output variable's Dask chunks as ``write`` cuts them before writing."""
+    name = contract.output_name
+    itemsize = np.dtype(contract.processing.output_dtype or "float32").itemsize
+    da = ds[name].copy(deep=False)
+    return ds.assign({name: _storage_chunks(da, time_coordinate(ds, contract), itemsize)})
 
 
 def _values(ds: xr.Dataset, name: str, time: str) -> Values:
@@ -188,12 +216,8 @@ def _encode(ds: xr.Dataset, contract: Contract, time_units: str) -> xr.Dataset:
             # Bounds: xarray would list scalar coordinates (height) on them too.
             out[var].encoding["coordinates"] = None
     time = time_coordinate(out, contract)
-    out[name].encoding = {
-        **out[name].encoding,
-        "dtype": dtype,
-        **OUTPUT_COMPRESSION,
-        **_one_chunk_per_step(out[name], time),
-    }
+    out[name].encoding = {**out[name].encoding, "dtype": dtype, **OUTPUT_COMPRESSION}
+    out[name] = _storage_chunks(out[name], time, np.dtype(dtype).itemsize)
     if time is not None:
         calendar = _calendar(out, time)
         targets = [time]

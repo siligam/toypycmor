@@ -29,6 +29,8 @@ from dask.core import get_dependencies
 from dask.typing import Key
 from dask.utils import format_bytes
 
+from toypycmor.write import MIN_CHUNK_BYTES
+
 LARGE_CHUNK = 2**30
 """Input chunks above this get a warning (Dask's guidance: 100 MB to 1 GB)."""
 
@@ -62,6 +64,12 @@ class ChunkHints:
         return self.needed_input_chunks > 1 and self.inputs_per_chunk == self.needed_input_chunks
 
     @property
+    def small_single_chunk(self) -> bool:
+        """One output chunk below 4 MiB: how ``write`` stores a small output. It needs all of
+        its input by definition, and that's no warning."""
+        return self.output_chunks == 1 and self.output_chunk_bytes < MIN_CHUNK_BYTES
+
+    @property
     def warnings(self) -> tuple[str, ...]:
         found = []
         if self.computed:
@@ -69,7 +77,7 @@ class ChunkHints:
                 f"the output is not lazy: a step computed it, so all of it "
                 f"({format_bytes(self.output_chunk_bytes)}) is in memory"
             )
-        elif self.needs_all_input:
+        elif self.needs_all_input and not self.small_single_chunk:
             found.append(
                 f"every output chunk needs all {self.needed_input_chunks} input chunks it depends "
                 "on: Dask holds all "
@@ -99,9 +107,13 @@ class ChunkHints:
             needs = f"all {self.needed_input_chunks} input chunks"
         else:
             needs = f"{self.inputs_per_chunk} input chunk{'s' * (self.inputs_per_chunk != 1)}"
+        size = format_bytes(self.output_chunk_bytes)
+        if self.output_chunks == 1:
+            each = f"the one output chunk ({size})"
+        else:
+            each = f"each of {self.output_chunks} output chunks (up to {size})"
         return (
-            f"chunks: each of {self.output_chunks} output chunks "
-            f"(up to {format_bytes(self.output_chunk_bytes)}) needs {needs} "
+            f"chunks: {each} needs {needs} "
             f"({format_bytes(self.input_bytes_per_chunk)}); input chunks up to "
             f"{format_bytes(self.input_chunk_bytes)}"
         )
