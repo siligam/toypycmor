@@ -9,7 +9,7 @@ Informational findings (an optional ``comment``) are not tracked.
 import re
 
 import pytest
-from conftest import G235_CELLS, IDENTITY, MODEL, RULES, XIOS_PLEV_HPA, XiosFiles, load_native_rule
+from conftest import G235_CELLS, IDENTITY, MODEL, RULES, XIOS_PLEV_HPA, XiosFiles
 
 from toypycmor import cv
 from toypycmor.cmorize import cmorize
@@ -88,7 +88,7 @@ def _native(base) -> dict[str, list[str]]:
         ranges={"tasmax": (220.0, 320.0)},
     )
     run = RunConfig(IDENTITY, model=MODEL, input_dir=inputs.directory, output_root=base / "cmor")
-    path = cmorize(load_native_rule(base), run, version="v20261220")[0].path
+    path = cmorize(RULES["tasmax"], run, version="v20261220")[0].path
     return findings(path, "tas")
 
 

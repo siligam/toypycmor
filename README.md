@@ -69,10 +69,12 @@ The order is always the one you wrote: toypycmor gives advice, it never reorders
   is also compared with the run file's accumulation period.
 - `cell_measures` and `external_variables` from esgvoc, the eight parent attributes from the run
   file.
-- Four example rules for AWI-ESM3 LR: `tas`, `rsut`, `ta`, and `tas_from_daily` (a test rule, not
-  one AWI uses). All four run on synthetic data in the tests. `tas`, `rsut` and `ta` were also
-  run by hand on real AWI-ESM3 LR piControl output (1850) on Levante, where the official checker
-  found nothing; that run is not part of the tests.
+- Six example rules for AWI-ESM3 LR: `tas`, `rsut`, `ta`, `tasmax` and `tasmin` (daily extremes
+  on the native grid, `g235`), and `tas_from_daily` (a test rule, not one AWI uses). All six run on
+  synthetic data in the tests. `tas`, `rsut` and `ta` were also run by hand on real AWI-ESM3 LR
+  piControl output (1850), and all five AWI rules on esm-hist output (1850-1859; tasmax and
+  tasmin 1850-1851, equal to the input values) on Levante, where the official checker found
+  nothing; those runs are not part of the tests.
 
 ## What it does not do
 
@@ -104,7 +106,7 @@ out of date or wrong in places; corrections are welcome (open an issue).
 | **Expectations about the input** | Checked inside the model-specific transform (for example the expected units). | Input checks that stop the run. A units hint fills in missing units and never overwrites what the file says. |
 | **Execution** | By default, steps run as Prefect tasks on a Dask cluster; cluster handling lives in the core. | Lazy Dask arrays in your own process or cluster, no orchestration. Chunk hints in `diagnose`. |
 | **Model-specific code** | Inside the core package (FESOM, AWI-ESM3 LR); the plugin mechanism adds CLI commands. | A step is a `module:function` that can live outside the core, like `examples/awiesm3`. |
-| **Scale** | In production: hundreds of rules, several models. | Three rules from AWI's plus a test rule (and 29 converted from pycmor, run by hand), one model, a regular and a native grid. |
+| **Scale** | In production: hundreds of rules, several models. | Five rules from AWI's plus a test rule (and 29 converted from pycmor, run by hand), one model, a regular and a native grid. |
 
 What looks most useful to carry over, one piece at a time, is a compliance-style check that runs
 on any dataset, and steps that declare what they need and provide. Neither needs a rewrite. The

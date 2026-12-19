@@ -3,7 +3,9 @@
     uv run python examples/awiesm3/make_demo_input.py
 
 Writes ``demo/outdata/`` next to this file: monthly 2t, tisr, tsr, t on pressure levels and
-skt (for docs/getting-started.md, which has no rule for it), and daily 2t, for 2000-2001.
+skt (for docs/getting-started.md, which has no rule for it), daily 2t, and daily maximum and
+minimum 2 m temperature on a small native grid (``atmos_day_minmax_*``, 8 x 16 cells with their
+vertices; the real one has 40320), for 2000-2001.
 ``tisr`` is written without a units attribute, as some model output is, so the run file's units
 table has something to do. The data are random numbers; the builder is the one the tests use
 (``tests/conftest.py``).
@@ -25,7 +27,10 @@ RANGES = {
     "t": (190.0, 300.0),
     "tisr": (1.1e6, 1.4e6),
     "tsr": (0.7e6, 1.0e6),
+    "tasmax": (285.0, 320.0),
+    "tasmin": (215.0, 285.0),
 }
+NATIVE = {"daily": True, "cells": (8, 16)}
 FILES = [
     ("atm_remapped_1m_2t", {"2t": "K"}, {}),
     ("atm_remapped_1m_tisr", {"tisr": None}, {}),
@@ -33,6 +38,8 @@ FILES = [
     ("atm_remapped_1m_pl_t", {"t": "K"}, {"levels": XIOS_PLEV_HPA}),
     ("atm_remapped_1d_2t", {"2t": "K"}, {"daily": True}),
     ("atm_remapped_1m_skt", {"skt": "K"}, {"seed": 3}),
+    ("atmos_day_minmax_tasmax", {"tasmax": "K"}, {**NATIVE, "operation": "maximum"}),
+    ("atmos_day_minmax_tasmin", {"tasmin": "K"}, {**NATIVE, "operation": "minimum", "seed": 4}),
 ]
 
 

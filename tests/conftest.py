@@ -22,7 +22,7 @@ from toypycmor.contract import (
     ParentRun,
     build_contract,
 )
-from toypycmor.rules import Rule, load_rule, load_rule_set, load_run
+from toypycmor.rules import load_rule_set, load_run
 
 MODEL = ModelSetup(accumulation_period="1 hour")  # as examples/awiesm3/run.yaml
 IDENTITY = OutputIdentity(
@@ -176,33 +176,6 @@ EXAMPLES = Path(__file__).parents[1] / "examples" / "awiesm3"
 RUN = load_run(EXAMPLES / "run.yaml")  # the example run: its rules and fragments
 RULES = RUN.rules
 FRAGMENTS = load_rule_set(EXAMPLES / "rules.yaml").fragments
-
-
-# A rule on the native OpenIFS grid, as AWI-ESM3 writes atmos_day_minmax_tasmax_* (the example
-# rule set has none yet), with the example rule set's finishing steps.
-NATIVE_RULES = """\
-grid: {label: g235, type: unstructured, description: OpenIFS TCO95 native reduced Gaussian grid}
-input_pattern: 'atmos_day_minmax_{variable}_(?P<first>\\d{4})-(?P<last>\\d{4})\\.nc$'
-fragments:
-  finish: %s
-rules:
-  tasmax:
-    compound_name: atmos.tas.tmax-h2m-hxy-u.day.glb
-    inputs: {tasmax: K}
-    steps:
-      - awiesm3.steps:xios_time
-      - rename_to_output
-      - convert_units
-      - use: finish
-"""
-TASMAX = "atmos.tas.tmax-h2m-hxy-u.day.glb"
-
-
-def load_native_rule(directory: Path) -> Rule:
-    finish = yaml.safe_load((EXAMPLES / "rules.yaml").read_text())["fragments"]["finish"]
-    path = directory / "native-rules.yaml"
-    path.write_text(NATIVE_RULES % finish)
-    return load_rule(path, "tasmax")
 
 
 def write_run(tmp_path, name="run.yaml", **changes):

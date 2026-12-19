@@ -5,7 +5,7 @@ and ``bounds_lon`` with 4 vertices), to the CMOR layout on ``i``."""
 import numpy as np
 import pytest
 import xarray as xr
-from conftest import IDENTITY, MODEL, TASMAX, load_native_rule, xios
+from conftest import IDENTITY, MODEL, RULES, xios
 
 from toypycmor.cmorize import cmorize
 from toypycmor.contract import CELL_AXIS, Grid, build_contract
@@ -15,9 +15,12 @@ from toypycmor.steps.builtin import BUILTIN
 CELLS = (8, 16)  # 128 cells
 
 
+TASMAX = "atmos.tas.tmax-h2m-hxy-u.day.glb"
+
+
 @pytest.fixture
-def native_rule(tmp_path):
-    return load_native_rule(tmp_path)
+def native_rule():
+    return RULES["tasmax"]  # the example rule set's
 
 
 def native_contract():

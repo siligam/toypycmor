@@ -31,4 +31,4 @@ output:
   # years_per_file: 10             # optional: one file per 10 years instead of one for the run
 
 rule_set: rules.yaml               # what stays the same for this model setup
-select: [tas, rsut, ta]            # tas_from_daily writes the same file as tas: name one of them
+select: [tas, rsut, ta, tasmax, tasmin]   # tas_from_daily writes the same file as tas: name one of them

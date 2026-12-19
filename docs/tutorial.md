@@ -67,7 +67,7 @@ output:
   # years_per_file: 10           # optional: one file per 10 years instead of one for the run
 
 rule_set: rules.yaml
-select: [tas, rsut, ta]          # the rules to run when none are named
+select: [tas, rsut, ta, tasmax, tasmin]   # the rules to run when none are named
 ```
 
 `accumulation_period` is how long the model accumulates radiation and precipitation before each
@@ -279,7 +279,16 @@ rsut: .../demo/cmorized/.../rsut_tavg-u-hxy-u_mon_glb_g271_AWI-ESM3-5-2-cc-LR_pi
   values: 30.4965 .. 193.059 W m-2, mean 110.616; 0 of 3072 missing
 ta: .../demo/cmorized/.../ta_tavg-p19-hxy-air_mon_glb_g271_AWI-ESM3-5-2-cc-LR_piControl_r1i1p1f1_200001-200112.nc
   values: 190.001 .. 299.999 K, mean 245.025; 0 of 58368 missing
+tasmax: .../demo/cmorized/.../tas_tmax-h2m-hxy-u_day_glb_g235_AWI-ESM3-5-2-cc-LR_piControl_r1i1p1f1_20000101-20011231.nc
+  values: 285 .. 320 K, mean 302.509; 0 of 93568 missing
+tasmin: .../demo/cmorized/.../tas_tmin-h2m-hxy-u_day_glb_g235_AWI-ESM3-5-2-cc-LR_piControl_r1i1p1f1_20000101-20011231.nc
+  values: 215 .. 284.999 K, mean 250.027; 0 of 93568 missing
 ```
+
+`tasmax` and `tasmin` are on the native grid (`g235`): AWI writes daily extremes only there,
+not remapped, so their rules set their own grid with `type: unstructured`. The file has one cell
+index `i` instead of `lat` and `lon`, with `latitude`, `longitude` and their cell vertices
+(`vertices_latitude`, from XIOS's `bounds_lat`) on it.
 
 Under each file are its values, read back from the file: range, mean and how many are missing.
 An infinite value, a time step without one valid value, or nothing but missing values stops the

@@ -8,7 +8,8 @@ from toypycmor.rules import RuleError, load_rule, load_rule_set, load_run, pick_
 
 
 def test_the_awi_examples_load():
-    assert sorted(RULES) == ["rsut", "ta", "tas", "tas_from_daily"]
+    assert sorted(RULES) == ["rsut", "ta", "tas", "tas_from_daily", "tasmax", "tasmin"]
+    assert RULES["tasmax"].grid.type == "unstructured" and RULES["tas"].grid.type == "regular"
     assert str(RULES["ta"].variable.compound_name) == "atmos.ta.tavg-p19-hxy-air.mon.glb"
     assert list(RULES["rsut"].inputs) == ["tisr", "tsr"]
     assert RULES["tas"].inputs["2t"].units == "K"
@@ -52,7 +53,13 @@ def test_run_file_and_contract(tas_contract, make_cmorized):
     run = load_run(EXAMPLES / "run.yaml")
     assert run.identity.source_id == "AWI-ESM3-5-2-cc-LR"
     assert run.identity.mip_era == "CMIP7"
-    assert run.rules.keys() == RULES.keys() and run.select == ("tas", "rsut", "ta")
+    assert run.rules.keys() == RULES.keys() and run.select == (
+        "tas",
+        "rsut",
+        "ta",
+        "tasmax",
+        "tasmin",
+    )
     contract = run.rules["tas"].contract(run.identity)
     assert contract.output_name == "tas"
     assert run_checks(make_cmorized(contract), contract, scope="output").ok
@@ -291,7 +298,7 @@ def test_a_mistake_in_the_rule_set_is_reported_with_its_file(tmp_path):
 
 def test_picking_rules():
     run = load_run(EXAMPLES / "run.yaml")
-    assert [r.name for r in pick_rules(run)] == ["tas", "rsut", "ta"]  # the run file's select
+    assert [r.name for r in pick_rules(run)] == ["tas", "rsut", "ta", "tasmax", "tasmin"]  # select
     assert [r.name for r in pick_rules(run, ["rsut", "tas_from_daily"])] == [
         "rsut",
         "tas_from_daily",

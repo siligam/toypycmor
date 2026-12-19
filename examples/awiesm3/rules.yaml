@@ -1,7 +1,7 @@
 # What stays the same for a model setup: the grid, how the model names its files, shared step
 # lists, and the rules. pycmor: awi-esm3-lr-variables/core_atm/cmip7_awiesm3-lr_core_atm.yaml.
 
-grid:   # regular 400 x 192 (0.9 x 0.9375 degree), as in AWI production
+grid:   # regular 400 x 192 (0.9 x 0.9375 degree), as in AWI production; tasmax/tasmin set their own
   label: g271
   description: OpenIFS TCO95 interpolated by XIOS to 400 longitude x 192 latitude points
 
@@ -49,6 +49,31 @@ rules:
       - awiesm3.steps:xios_time
       - rename_to_output
       - select_pressure_levels
+      - use: finish
+
+  tasmax:   # daily maximum 2 m temperature: true extremes of the hourly values, from XIOS
+    # Only on the native OpenIFS grid (atmos_day_minmax_*: 40320 cells with their 4 vertices),
+    # not remapped, so the rule names its own grid.
+    compound_name: atmos.tas.tmax-h2m-hxy-u.day.glb
+    grid: &native
+      label: g235
+      type: unstructured
+      description: OpenIFS TCO95 native reduced Gaussian grid (40320 cells)
+    inputs:
+      tasmax: {units: K, pattern: 'atmos_day_minmax_tasmax_(?P<first>\d{4})-(?P<last>\d{4})\.nc$'}
+    steps:
+      - awiesm3.steps:xios_time
+      - rename_to_output
+      - use: finish
+
+  tasmin:   # daily minimum 2 m temperature, as tasmax
+    compound_name: atmos.tas.tmin-h2m-hxy-u.day.glb
+    grid: *native
+    inputs:
+      tasmin: {units: K, pattern: 'atmos_day_minmax_tasmin_(?P<first>\d{4})-(?P<last>\d{4})\.nc$'}
+    steps:
+      - awiesm3.steps:xios_time
+      - rename_to_output
       - use: finish
 
   tas_from_daily:   # monthly tas from daily 2t: a real time mean, which replaces the time axis
