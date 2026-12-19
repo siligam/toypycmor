@@ -149,8 +149,9 @@ def test_command_line(xios_files, tmp_path, monkeypatch, capsys):
     assert main(["diagnose", str(run_file), rule]) == 0
     assert "run        ok" in capsys.readouterr().out
     assert main(["cmorize", str(run_file), rule, "--version", "v20261214"]) == 0
-    written = capsys.readouterr().out.strip()
-    assert written.startswith("rsut: ") and written.endswith("_200001-200112.nc")
+    path, values = capsys.readouterr().out.strip().split("\n")
+    assert path.startswith("rsut: ") and path.endswith("_200001-200112.nc")
+    assert values.startswith("  values: ") and "W m-2, mean" in values  # random test data
     assert main(["cmorize", str(run_file), rule, "--version", "v20261214"]) == 1
     assert "rsut: FAILED" in capsys.readouterr().err  # exists already; --overwrite to replace
     assert main(["diagnose", str(run_file), "tas"]) == 1  # no tas files here

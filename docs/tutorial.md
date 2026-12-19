@@ -254,9 +254,16 @@ uv run toypycmor cmorize run.yaml
 <!-- output of: cmorize run.yaml -->
 ```
 tas: .../examples/awiesm3/demo/cmorized/MIP-DRS7/CMIP7/CMIP/AWI/AWI-ESM3-5-2-cc-LR/piControl/r1i1p1f1/glb/mon/tas/tavg-h2m-hxy-u/g271/v20261218/tas_tavg-h2m-hxy-u_mon_glb_g271_AWI-ESM3-5-2-cc-LR_piControl_r1i1p1f1_200001-200112.nc
+  values: 220.009 .. 309.981 K, mean 264.727; 0 of 3072 missing
 rsut: .../demo/cmorized/.../rsut_tavg-u-hxy-u_mon_glb_g271_AWI-ESM3-5-2-cc-LR_piControl_r1i1p1f1_200001-200112.nc
+  values: 30.4965 .. 193.059 W m-2, mean 110.616; 0 of 3072 missing
 ta: .../demo/cmorized/.../ta_tavg-p19-hxy-air_mon_glb_g271_AWI-ESM3-5-2-cc-LR_piControl_r1i1p1f1_200001-200112.nc
+  values: 190.001 .. 299.999 K, mean 245.025; 0 of 58368 missing
 ```
+
+Under each file are its values, read back from the file: range, mean and how many are missing.
+An infinite value, a time step without one valid value, or nothing but missing values stops the
+write; a range that looks wrong for the variable is for you to see.
 
 With no rule names it runs the rules the run file selects (`select:`), or all of them if there is
 no `select`. Name rules to run others: `cmorize run.yaml rsut ta`.

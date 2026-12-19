@@ -152,3 +152,61 @@ def test_the_calendar_is_kept(tas_contract, make_cmorized, tmp_path):
     assert path.name.endswith("_200001-200112.nc")
     with netCDF4.Dataset(path) as nc:
         assert nc["time"].calendar == "360_day"
+
+
+def _with_values(ds, name, change):
+    """``ds`` with ``change`` applied to a copy of the output variable's values."""
+    values = ds[name].values.astype("float64")
+    change(values)
+    out = ds.copy()
+    out[name] = ds[name].copy(data=values)
+    return out
+
+
+def test_the_values_are_summarized(tas_contract, make_cmorized, tmp_path):
+    one_missing = lambda v: v.__setitem__((3, 0, 0), np.nan)  # noqa: E731
+    ds = _with_values(make_cmorized(tas_contract), "tas", one_missing)
+    written = write(ds, tas_contract, tmp_path)
+    values = written.values
+    assert values is not None
+    data = ds["tas"].values
+    assert values.minimum == pytest.approx(np.nanmin(data))
+    assert values.maximum == pytest.approx(np.nanmax(data))
+    assert values.mean == pytest.approx(np.nanmean(data))
+    assert (values.missing, values.size, values.units) == (1, data.size, "K")
+    assert str(values).startswith("values: ") and "; 1 of " in str(values)
+
+
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        (lambda v: v.__setitem__((0, 1, 1), np.inf), "1 infinite value(s)"),
+        (lambda v: v.__setitem__((0, 1, 1), 1e39), "1 infinite value(s)"),
+        (lambda v: v.__setitem__(5, np.nan), "1 time step(s) without a valid value: 2000-06-16"),
+        (lambda v: v.__setitem__(..., np.nan), "no valid value at all"),
+    ],
+    ids=["infinite", "too large for float32", "empty month", "all missing"],
+)
+def test_bad_values_stop_the_write(tas_contract, make_cmorized, tmp_path, change, message):
+    ds = _with_values(make_cmorized(tas_contract), "tas", change)
+    with pytest.raises(WriteError, match="the written values fail checks") as info:
+        write(ds, tas_contract, tmp_path)
+    assert [str(f) for f in info.value.findings] == [f"values (tas): {message}"]
+    assert files(tmp_path) == []
+
+
+def test_the_input_is_read_once(tas_contract, make_cmorized, tmp_path):
+    """The values are summarized from the written file, not by reading the input again."""
+    dask_array = pytest.importorskip("dask.array")
+    reads = []
+
+    def read(block):
+        if block.size > 1:  # dask probes with empty blocks
+            reads.append(block.shape)
+        return block
+
+    ds = make_cmorized(tas_contract)
+    lazy = dask_array.from_array(ds["tas"].values, chunks=(12, -1, -1)).map_blocks(read)
+    ds["tas"] = ds["tas"].copy(data=lazy)
+    write(ds, tas_contract, tmp_path)
+    assert len(reads) == 2  # two chunks of 12 months, each read once

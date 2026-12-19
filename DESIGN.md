@@ -344,8 +344,12 @@ into the CF `history` attribute when the file is written.
   output check first; either failing stops before anything is written. The file name and directory come from esgvoc
   (no institution in CMIP7 file names). The file is written to a hidden temporary name, reopened from disk, checked
   with the output checks and the *file* checks (`global_attributes_valid` through esgvoc, `global_attributes_match`
-  against the contract: valid terms can still be the wrong ones), and only then renamed. An existing file is not
-  replaced without `overwrite=True`.
+  against the contract: valid terms can still be the wrong ones), and only then renamed. The values are read back
+  from it one time step at a time and summarized (range, mean, missing); an infinite value (also what a value too
+  large for float32 becomes), a time step without one valid value, or nothing but missing values fails. The tables
+  give no plausible ranges, so the range is shown, not judged. The summary reads the output file, not the input
+  again: the graph `to_netcdf` returns is already fused, so reductions computed with it would read the input twice.
+  An existing file is not replaced without `overwrite=True`.
 - Each file gets its own `tracking_id` and `creation_date`; `history` lists the steps that ran. The input calendar is
   kept. Time and its bounds are written as float64 in `days since 1850-01-01` (AWI production's choice; a
   parameter): midpoints fall at 12:00, which integer days can't hold. Coordinates and bounds get no `_FillValue`, and

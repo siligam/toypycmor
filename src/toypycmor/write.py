@@ -4,7 +4,10 @@
    either failing stops before anything is written.
 2. The file goes to a hidden temporary name in the target directory.
 3. It is reopened from disk, and the output and file checks run on what was actually written
-   (xarray moves attributes into ``.encoding`` on the way, so this is a real test).
+   (xarray moves attributes into ``.encoding`` on the way, so this is a real test). The values
+   are summarized from the file, one time step at a time: minimum, maximum, mean and missing.
+   An infinite value (also what a value too large for the output type becomes), a time step
+   without one valid value, or nothing but missing values fails.
 4. Only then is it renamed to its final name. A failed check removes the temporary file.
 
 Each file gets its own ``tracking_id``. Time and its bounds are written as float64 in
@@ -16,11 +19,14 @@ path) is dropped from every variable: it describes the input, and netCDF refuses
 """
 
 import os
+import warnings
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+import dask
+import numpy as np
 import xarray as xr
 
 from toypycmor import __version__, cv
@@ -38,10 +44,48 @@ class WriteError(RuntimeError):
 
 
 @dataclass(frozen=True)
+class Values:
+    """The written variable's values, summarized from the file before it gets its final name."""
+
+    minimum: float | None
+    """Of the finite values; ``None`` when there are none."""
+    maximum: float | None
+    mean: float | None
+    missing: int
+    """Values that are NaN, written as the fill value."""
+    size: int
+    units: str
+    infinite: int = 0
+    """Infinite values; a value too large for the output type is written as one."""
+    empty_steps: tuple[str, ...] = ()
+    """Time steps without one valid value."""
+
+    def __str__(self) -> str:
+        if self.minimum is None or self.maximum is None or self.mean is None:
+            return f"values: none valid; {self.missing} of {self.size} missing"
+        return (
+            f"values: {self.minimum:.6g} .. {self.maximum:.6g} {self.units}, "
+            f"mean {self.mean:.6g}; {self.missing} of {self.size} missing"
+        )
+
+    def findings(self, name: str) -> list[Finding]:
+        problems = []
+        if self.infinite:
+            problems.append(f"{self.infinite} infinite value(s)")
+        if self.minimum is None:
+            problems.append("no valid value at all")
+        elif self.empty_steps:
+            steps = ", ".join(self.empty_steps[:5]) + (" ..." if len(self.empty_steps) > 5 else "")
+            problems.append(f"{len(self.empty_steps)} time step(s) without a valid value: {steps}")
+        return [Finding("values", name, p) for p in problems]
+
+
+@dataclass(frozen=True)
 class Written:
     path: Path
     tracking_id: str
     report: CheckReport
+    values: Values | None = None
 
 
 def _calendar(ds: xr.Dataset, time: str) -> str:
@@ -74,6 +118,41 @@ def _one_chunk_per_step(da: xr.DataArray, time: str | None) -> dict:
     if time is None or time not in da.dims:
         return {}
     return {"chunksizes": tuple(1 if d == time else da.sizes[d] for d in da.dims)}
+
+
+def _values(ds: xr.Dataset, name: str, time: str) -> Values:
+    """Summarize ``ds[name]`` (lazy, one time step per chunk) in one pass."""
+    da = ds[name]
+    finite = xr.apply_ufunc(np.isfinite, da, dask="allowed")
+    values = da.where(finite).astype("float64")
+    (stats,) = dask.compute(
+        {
+            "minimum": values.min().data,
+            "maximum": values.max().data,
+            "mean": values.mean().data,
+            "missing": da.isnull().sum().data,
+            "infinite": xr.apply_ufunc(np.isinf, da, dask="allowed").sum().data,
+            "per_step": finite.sum([d for d in da.dims if d != time]).data,
+        }
+    )
+    per_step = np.asarray(stats.pop("per_step"))
+    number = {k: float(v) for k, v in stats.items()}
+    return Values(
+        *(None if np.isnan(number[k]) else number[k] for k in ("minimum", "maximum", "mean")),
+        missing=int(number["missing"]),
+        size=int(da.size),
+        units=str(da.attrs.get("units", "")),
+        infinite=int(number["infinite"]),
+        empty_steps=tuple(
+            _step_label(t) for t, n in zip(ds[time].values, per_step, strict=True) if n == 0
+        ),
+    )
+
+
+def _step_label(value: object) -> str:
+    if isinstance(value, np.datetime64):
+        return str(np.datetime_as_string(value, unit="D"))
+    return str(value)[:10]
 
 
 def _encode(ds: xr.Dataset, contract: Contract, time_units: str) -> xr.Dataset:
@@ -156,8 +235,17 @@ def write(
 
     directory.mkdir(parents=True, exist_ok=True)
     tmp = directory / f".{path.name}.{os.getpid()}.part"
+    name = contract.output_name
     try:
-        out.to_netcdf(tmp, format="NETCDF4")
+        with warnings.catch_warnings():
+            # A value too large for the output type: found below as an infinite value.
+            warnings.filterwarnings("ignore", "overflow encountered in cast", RuntimeWarning)
+            out.to_netcdf(tmp, format="NETCDF4")
+        with xr.open_dataset(tmp, chunks={}) as reopened:  # on-disk chunks: one time step
+            values = _values(reopened, name, time)
+        problems = values.findings(name)
+        if problems:
+            raise WriteError(f"the written values fail checks ({path.name}, {values})", problems)
         with xr.open_dataset(tmp) as reopened:
             report = CheckReport(
                 [
@@ -170,4 +258,4 @@ def write(
         os.replace(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)
-    return Written(path, tracking_id, report)
+    return Written(path, tracking_id, report, values)

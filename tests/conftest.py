@@ -200,12 +200,14 @@ def xios(
     daily: bool = False,
     levels: np.ndarray | None = None,
     seed: int = 1,
+    ranges: dict[str, tuple[float, float]] | None = None,
 ) -> xr.Dataset:
     """Raw OpenIFS output as XIOS writes it.
 
     ``time_counter`` plus an identical ``time_centered``, which each variable names in its
     ``coordinates`` encoding (as after reading a file). Monthly midpoints, or daily at noon.
-    ``levels`` (hPa) adds a ``pressure_levels`` dimension, named as XIOS names it.
+    ``levels`` (hPa) adds a ``pressure_levels`` dimension, named as XIOS names it. Values are
+    random, uniform in ``ranges[name]`` (``0 .. 100`` for a variable not named there).
     """
     if daily:
         days = pd.date_range("2000-01-01 12:00", periods=n_time, freq="D")
@@ -225,7 +227,8 @@ def xios(
     rng = np.random.default_rng(seed)
     for name, units in variables.items():
         attrs = {} if units is None else {"units": units}  # None: a file without units
-        ds[name] = (dims, (rng.random(shape) * 100).astype("float32"), attrs)
+        low, high = (ranges or {}).get(name, (0.0, 100.0))
+        ds[name] = (dims, (low + (high - low) * rng.random(shape)).astype("float32"), attrs)
         ds[name].encoding["coordinates"] = "time_centered"
     return ds
 
@@ -251,6 +254,7 @@ def write_xios(
     levels: np.ndarray | None = None,
     drop: tuple[str, ...] = (),
     seed: int = 1,
+    ranges: dict[str, tuple[float, float]] | None = None,
 ) -> list[Path]:
     """Yearly files as XIOS writes them: ``{stem}_{year}-{year}.nc``.
 
@@ -266,7 +270,7 @@ def write_xios(
         )
     else:
         n = 12 * len(years)
-    full = xios(variables, n, daily=daily, levels=levels, seed=seed)
+    full = xios(variables, n, daily=daily, levels=levels, seed=seed, ranges=ranges)
     full = full.assign_coords(
         time_counter=full["time_counter"]
         + (np.datetime64(f"{years[0]}-01-01") - np.datetime64("2000-01-01"))

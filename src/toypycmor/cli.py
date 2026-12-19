@@ -96,6 +96,8 @@ def main(argv: list[str] | None = None) -> int:
             failed += 1
         else:
             print(f"{rule.name}: {written.path}")
+            if written.values is not None:
+                print(f"  {written.values}")
     return 1 if failed else 0
 
 

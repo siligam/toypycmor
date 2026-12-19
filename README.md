@@ -55,7 +55,8 @@ toypycmor gives advice, it never reorders.
 - `diagnose`: every stage of a run reported in one pass, without writing anything: the rule, the
   vocabularies, the inputs, and the steps on lazy data. It names steps that did nothing, suggests
   a move when a run stops, and gives hints on how input chunks map to output chunks.
-- The output file is reopened from disk and checked again before it is put in place.
+- The output file is reopened from disk and checked again before it is put in place, values
+  included: no infinite values, no empty time steps, and a range and mean to look at.
 - An optional comparison of the run file's accumulation period with the run's esm-tools
   `finished_config.yaml`.
 - Four AWI-ESM3 LR examples (`tas`, `tas` from daily data, `rsut`, `ta`), run on synthetic data

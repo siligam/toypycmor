@@ -205,9 +205,13 @@ fine for steps from a shared list, which some variables don't need.
 <!-- output of: cmorize run.yaml ts; with the rule above -->
 ```
 ts: .../examples/awiesm3/demo/cmorized/MIP-DRS7/CMIP7/CMIP/AWI/AWI-ESM3-5-2-cc-LR/piControl/r1i1p1f1/glb/mon/ts/tavg-u-hxy-u/g271/v20261219/ts_tavg-u-hxy-u_mon_glb_g271_AWI-ESM3-5-2-cc-LR_piControl_r1i1p1f1_200001-200112.nc
+  values: 215.018 .. 319.979 K, mean 266.97; 0 of 3072 missing
 ```
 
-`cmorize` runs the same checks and then checks the written file too. To run `ts` with the
+`cmorize` runs the same checks and then checks the written file too, values included: an
+infinite value, a month without one valid value, or nothing but missing values fails. The
+second line is worth a glance. A surface temperature of 0.3 or 300000 K means a units or
+scaling mistake that no metadata check can see. To run `ts` with the
 others by default, add it to `select` in `run.yaml`.
 
 ## The loop
