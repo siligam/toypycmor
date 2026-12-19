@@ -145,6 +145,15 @@ directory, and esgvoc's global-attribute validator. Nothing hand-written for CVs
 its region matches the compound name's, and that the compound name is actually requested (the branded variable lists
 its compound names).
 
+The eight parent and branch attributes are optional in esgvoc's specs because they apply only when the experiment has
+a parent, and its validator doesn't ask for them; cc-plugin-wcrp does, at high severity. The run file names the
+parent run in `identity.parent` (variant, time units, both branch times; the model defaults to this run's). The
+parent's activity, experiment and MIP era come from the experiment term (piControl: CMIP, piControl-spinup, CMIP7),
+so they can't be wrong; given anyway, they must agree. `check_contract` refuses a missing section when the experiment
+has a parent, and a section when it has none (amip). The branch times are written as doubles, as the specs type
+them. The esm-tools configuration names the model's own spinup run (`ini_parent_exp_id`) and a parent date per
+component, not CMIP terms, so nothing is read from it here.
+
 CMIP7 grid labels are registered grids, not CMIP6's `gr`/`gn`. AWI's 400 × 192 regular output grid is `g271`
 ("regular latitude-longitude, 0.9 × 0.9375 degree"), as in AWI's production mapping. The earlier version's `gr`
 would have produced invalid file names.

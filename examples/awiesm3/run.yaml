@@ -7,6 +7,13 @@ identity:
   variant_label: r1i1p1f1
   nominal_resolution: 100 km
   license_id: CC-BY-4.0
+  parent:                          # piControl branches from piControl-spinup; CMIP7 wants it named
+    # Illustrative: the run's esm-tools config has ini_parent_date 1854-12-31, so the branch is
+    # 1855-01-01, day 1826 if the spinup counts from 1850. Ask the run's owner for the real values.
+    variant_label: r1i1p1f1
+    time_units: days since 1850-01-01
+    branch_time_in_parent: 1826
+    branch_time_in_child: 0        # 1850-01-01 in output.time_units
 
 model:
   # LR: TSTEP=3600 with output every step, so accumulated fields span 1 hour

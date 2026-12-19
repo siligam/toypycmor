@@ -7,6 +7,31 @@ from types import MappingProxyType
 
 
 @dataclass(frozen=True)
+class ParentRun:
+    """The run this one branched from, for the CMIP7 ``parent_*`` and ``branch_time_*``
+    attributes. Required when the experiment has a parent (piControl branches from
+    piControl-spinup); its activity, experiment and MIP era come from the vocabulary.
+    """
+
+    variant_label: str
+    """The parent run's variant, ``r1i1p1f1``."""
+    time_units: str
+    """The parent run's time units, ``days since 1850-01-01``."""
+    branch_time_in_parent: float
+    """Where this run branched off, in ``time_units`` of the parent."""
+    branch_time_in_child: float
+    """The same moment in this run's own time units (``output.time_units``)."""
+    source_id: str | None = None
+    """The parent's model. Default: this run's ``source_id``."""
+    experiment_id: str | None = None
+    """Taken from the vocabulary; if given, it must agree."""
+    activity_id: str | None = None
+    """Taken from the vocabulary; if given, it must agree."""
+    mip_era: str | None = None
+    """Taken from the vocabulary; if given, it must agree."""
+
+
+@dataclass(frozen=True)
 class OutputIdentity:
     """Who and what made the output: shared by all rules of a run.
 
@@ -30,6 +55,8 @@ class OutputIdentity:
     """The model's nominal resolution, ``100 km``. Optional to load, required to write."""
     license_id: str | None = None
     """The data license, ``CC-BY-4.0``. Optional to load, required to write."""
+    parent: ParentRun | None = None
+    """The run this one branched from. Required when the experiment has a parent."""
 
 
 @dataclass(frozen=True)

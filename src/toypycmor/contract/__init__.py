@@ -8,6 +8,7 @@ from toypycmor.contract.parts import (
     InputSpec,
     ModelSetup,
     OutputIdentity,
+    ParentRun,
     Processing,
 )
 from toypycmor.contract.variable import Axis, TableError, VariableSpec
@@ -22,6 +23,7 @@ __all__ = [
     "InputSpec",
     "ModelSetup",
     "OutputIdentity",
+    "ParentRun",
     "Processing",
     "TableError",
     "VariableSpec",

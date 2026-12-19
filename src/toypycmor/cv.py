@@ -75,6 +75,66 @@ def _check_term(collection: str, value: str | None, field: str) -> list[str]:
     return [f"{field}: {value!r} is not a CMIP7 {collection} term{hint}"]
 
 
+def parent_of(experiment_id: str) -> tuple[str, str, str] | None:
+    """Activity, experiment and MIP era of the experiment's parent, as files spell them
+    (``("CMIP", "piControl-spinup", "CMIP7")``); ``None`` when it has none or is unknown."""
+    term = _terms("experiment").get(experiment_id)
+    if term is None or term.parent_experiment is None:
+        return None
+
+    def name(value: Any, collection: str) -> str:
+        if not isinstance(value, str):
+            return getattr(value, "drs_name", None) or value.id
+        return {t.id: n for n, t in _terms(collection).items()}.get(value, value)
+
+    return (
+        name(term.parent_activity, "activity"),
+        name(term.parent_experiment, "experiment"),
+        name(term.parent_mip_era, "mip_era"),
+    )
+
+
+def _check_parent(ident: Any) -> list[str]:
+    """The ``identity.parent`` section against the experiment's parent in the vocabulary."""
+    parent, experiment = ident.parent, ident.experiment_id
+    if experiment not in _terms("experiment"):
+        return []  # experiment_id is reported already
+    expected = parent_of(experiment)
+    if expected is None:
+        if parent is None:
+            return []
+        return [f"identity.parent: {experiment} has no parent experiment; leave the section out"]
+    activity, parent_experiment, mip_era = expected
+    if parent is None:
+        return [
+            f"identity.parent: missing; {experiment} branches from {parent_experiment}, so "
+            "CMIP7 wants the parent run's variant_label, time_units, branch_time_in_parent "
+            "and branch_time_in_child"
+        ]
+    problems = []
+    for field, given, want in (
+        ("activity_id", parent.activity_id, activity),
+        ("experiment_id", parent.experiment_id, parent_experiment),
+        ("mip_era", parent.mip_era, mip_era),
+    ):
+        if given is not None and given != want:
+            problems.append(
+                f"identity.parent.{field}: {given!r}, but {experiment}'s parent is {want!r}"
+            )
+    if parent.source_id is not None:
+        problems += _check_term("source", parent.source_id, "identity.parent.source_id")
+    if not _VARIANT.match(parent.variant_label):
+        problems.append(
+            f"identity.parent.variant_label: {parent.variant_label!r} is not r<n>i<n>p<n>f<n>"
+        )
+    (unit,) = _terms("time_unit").values()
+    if not re.fullmatch(unit.regex, parent.time_units):
+        problems.append(
+            f"identity.parent.time_units: {parent.time_units!r} is not 'days since <date>'"
+        )
+    return problems
+
+
 def check_contract(contract: Contract) -> list[str]:
     """Everything about the contract the vocabularies can check, before any data is read.
 
@@ -93,6 +153,7 @@ def check_contract(contract: Contract) -> list[str]:
     problems += _check_term("license", ident.license_id, "license_id")
     if not _VARIANT.match(ident.variant_label):
         problems.append(f"variant_label: {ident.variant_label!r} is not r<n>i<n>p<n>f<n>")
+    problems += _check_parent(ident)
     experiment = _terms("experiment").get(ident.experiment_id)
     activity = _terms("activity").get(ident.activity_id)
     if experiment is not None and activity is not None and experiment.activity != activity.id:
@@ -196,7 +257,7 @@ def global_attributes(
     tracking_id: str,
     creation_date: datetime,
     history: str | None = None,
-) -> dict[str, str]:
+) -> dict[str, str | float]:
     """The global attributes of one output file. ``tracking_id`` differs for every file."""
     ident, spec = contract.identity, contract.variable
     cn = spec.compound_name
@@ -236,6 +297,20 @@ def global_attributes(
         "variant_label": ident.variant_label,
         "vertical_label": vertical,
     }
+    parent = ident.parent
+    expected = parent_of(ident.experiment_id)
+    if parent is not None and expected is not None:
+        activity, experiment, mip_era = expected
+        attrs |= {
+            "branch_time_in_child": float(parent.branch_time_in_child),
+            "branch_time_in_parent": float(parent.branch_time_in_parent),
+            "parent_activity_id": activity,
+            "parent_experiment_id": experiment,
+            "parent_mip_era": mip_era,
+            "parent_source_id": parent.source_id or ident.source_id,
+            "parent_time_units": parent.time_units,
+            "parent_variant_label": parent.variant_label,
+        }
     if contract.grid.description:
         attrs["grid"] = contract.grid.description
     if history:

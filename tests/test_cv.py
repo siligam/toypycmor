@@ -119,3 +119,88 @@ def test_wrong_database_version(monkeypatch):
     finally:
         monkeypatch.undo()
         cv._api.cache_clear()
+
+
+# Parent and branch attributes: required when the experiment has a parent.
+assert IDENTITY.parent is not None
+PARENT = IDENTITY.parent
+
+
+def _with_parent(experiment="piControl", activity="CMIP", **changes):
+    """The test contract for ``experiment``, its parent section changed (``parent=None``: none)."""
+    parent = None if "parent" in changes else dataclasses.replace(PARENT, **changes)
+    identity = dataclasses.replace(
+        IDENTITY, experiment_id=experiment, activity_id=activity, parent=parent
+    )
+    return contract(identity=identity)
+
+
+def test_the_parent_experiment_comes_from_the_vocabulary():
+    assert cv.parent_of("piControl") == ("CMIP", "piControl-spinup", "CMIP7")
+    assert cv.parent_of("historical") == ("CMIP", "piControl", "CMIP7")
+    assert cv.parent_of("amip") is None
+    assert cv.parent_of("no-such-experiment") is None
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        (
+            {"parent": None},
+            "identity.parent: missing; piControl branches from piControl-spinup, so CMIP7 "
+            "wants the parent run's variant_label, time_units, branch_time_in_parent and "
+            "branch_time_in_child",
+        ),
+        (
+            {"experiment_id": "piControl"},
+            "identity.parent.experiment_id: 'piControl', but piControl's parent is "
+            "'piControl-spinup'",
+        ),
+        (
+            {"mip_era": "CMIP6"},
+            "identity.parent.mip_era: 'CMIP6', but piControl's parent is 'CMIP7'",
+        ),
+        (
+            {"source_id": "AWI-ESM9"},
+            "identity.parent.source_id: 'AWI-ESM9' is not a CMIP7 source term",
+        ),
+        (
+            {"variant_label": "r1i1p1"},
+            "identity.parent.variant_label: 'r1i1p1' is not r<n>i<n>p<n>f<n>",
+        ),
+        (
+            {"time_units": "seconds since 1850-01-01"},
+            "identity.parent.time_units: 'seconds since 1850-01-01' is not 'days since <date>'",
+        ),
+    ],
+)
+def test_parent_mistakes_are_named(changes, message):
+    assert cv.check_contract(_with_parent(**changes)) == [message]
+
+
+def test_an_experiment_without_parent_takes_no_parent_section():
+    assert cv.check_contract(_with_parent("amip", parent=None)) == []
+    assert cv.check_contract(_with_parent("amip")) == [
+        "identity.parent: amip has no parent experiment; leave the section out"
+    ]
+
+
+def test_the_parent_attributes_are_written_with_their_types():
+    when = datetime(2026, 12, 19, tzinfo=UTC)
+    attrs = cv.global_attributes(contract(), tracking_id=cv.new_tracking_id(), creation_date=when)
+    assert cv.validate_global_attributes(attrs) == []
+    assert {k: v for k, v in attrs.items() if k.startswith(("parent_", "branch_"))} == {
+        "branch_time_in_child": 0.0,
+        "branch_time_in_parent": 1826.0,
+        "parent_activity_id": "CMIP",
+        "parent_experiment_id": "piControl-spinup",
+        "parent_mip_era": "CMIP7",
+        "parent_source_id": "AWI-ESM3-5-2-cc-LR",  # this run's, when not given
+        "parent_time_units": "days since 1850-01-01",
+        "parent_variant_label": "r1i1p1f1",
+    }
+    assert all(type(attrs[k]) is float for k in ("branch_time_in_child", "branch_time_in_parent"))
+    other = cv.global_attributes(
+        _with_parent(source_id="AWI-ESM3-4-2-veg-HR"), tracking_id="x", creation_date=when
+    )
+    assert other["parent_source_id"] == "AWI-ESM3-4-2-veg-HR"

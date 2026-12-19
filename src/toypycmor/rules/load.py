@@ -19,6 +19,12 @@ where the files are. It names its rule set, or holds the rule set itself::
       mip_era: CMIP7                  # optional
       nominal_resolution: 100 km      # optional here, required to write
       license_id: CC-BY-4.0           # optional here, required to write
+      parent:                         # when the experiment has a parent (piControl does)
+        variant_label: r1i1p1f1
+        time_units: days since 1850-01-01
+        branch_time_in_parent: 1826   # in the parent's time_units
+        branch_time_in_child: 0       # in output.time_units
+        source_id: AWI-ESM3-5-2-cc-LR # optional: default this run's
     model:                            # optional: how the model wrote its output
       accumulation_period: 1 hour     # for deaccumulate; the time step times the output frequency
       finished_config: ../config/pi_finished_config.yaml   # optional: the run's years and period

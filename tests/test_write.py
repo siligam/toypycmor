@@ -52,6 +52,9 @@ def test_the_file_on_disk(make_xios, tmp_path):
     path = write(result.dataset, p.contract, tmp_path).path
     with netCDF4.Dataset(path) as nc:
         assert nc["tas"].dtype == np.float32 and nc["tas"]._FillValue == np.float32(1e20)
+        # The branch times are doubles (CMIP7 attr_specs), the other parent attributes text.
+        assert nc.branch_time_in_parent == 1826.0 and nc.branch_time_in_parent.dtype == np.float64
+        assert nc.parent_experiment_id == "piControl-spinup"
         # cc-plugin-wcrp wants missing_value next to _FillValue, same value and type.
         assert nc["tas"].missing_value == np.float32(1e20)
         assert nc["tas"].missing_value.dtype == np.float32

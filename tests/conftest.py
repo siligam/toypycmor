@@ -19,6 +19,7 @@ from toypycmor.contract import (
     InputSpec,
     ModelSetup,
     OutputIdentity,
+    ParentRun,
     build_contract,
 )
 from toypycmor.rules import load_rule_set, load_run
@@ -32,6 +33,12 @@ IDENTITY = OutputIdentity(
     variant_label="r1i1p1f1",
     nominal_resolution="100 km",
     license_id="CC-BY-4.0",
+    parent=ParentRun(
+        variant_label="r1i1p1f1",
+        time_units="days since 1850-01-01",
+        branch_time_in_parent=1826.0,
+        branch_time_in_child=0.0,
+    ),
 )
 GRID = Grid(label="g271", description="OpenIFS TCO95 interpolated by XIOS to 400 x 192")
 

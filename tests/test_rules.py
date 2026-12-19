@@ -310,3 +310,22 @@ def test_time_stamps_must_be_start_middle_or_end(tmp_path):
     assert info.value.problems == [
         "input.time_stamps: expected one of start, middle, end, got 'centre'"
     ]
+
+
+def test_the_parent_section_is_read_and_its_mistakes_named(tmp_path):
+    loaded = load_run(EXAMPLES / "run.yaml").identity.parent
+    assert loaded is not None
+    assert (loaded.variant_label, loaded.branch_time_in_parent) == ("r1i1p1f1", 1826.0)
+    identity = load_run(EXAMPLES / "run.yaml").identity
+    data = {
+        k: getattr(identity, k)
+        for k in ("activity_id", "institution_id", "source_id", "experiment_id", "variant_label")
+    }
+    data["parent"] = {"variant_label": "r1i1p1f1", "branch_time_in_parent": "soon"}
+    with pytest.raises(RuleError) as info:
+        load_run(write_run(tmp_path, identity=data))
+    assert info.value.problems == [
+        "identity.parent.time_units: missing",
+        "identity.parent.branch_time_in_parent: expected float, got str 'soon'",
+        "identity.parent.branch_time_in_child: missing",
+    ]

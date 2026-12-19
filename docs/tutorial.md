@@ -47,6 +47,11 @@ identity:
   variant_label: r1i1p1f1
   nominal_resolution: 100 km
   license_id: CC-BY-4.0
+  parent:                        # the run piControl branched from (illustrative values)
+    variant_label: r1i1p1f1
+    time_units: days since 1850-01-01
+    branch_time_in_parent: 1826
+    branch_time_in_child: 0
 
 model:
   accumulation_period: 1 hour    # LR: TSTEP=3600, output every step

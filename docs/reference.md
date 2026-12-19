@@ -38,6 +38,7 @@ and every problem in a file is reported at once, with the path of its key.
 | `mip_era` | str | `CMIP7` | The MIP era. |
 | `nominal_resolution` | str | - | The model's nominal resolution, `100 km`. Optional to load, required to write. |
 | `license_id` | str | - | The data license, `CC-BY-4.0`. Optional to load, required to write. |
+| `parent` | mapping | - | The run this one branched from. Required when the experiment has a parent. |
 
 ### `model`
 
