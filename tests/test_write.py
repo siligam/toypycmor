@@ -52,9 +52,13 @@ def test_the_file_on_disk(make_xios, tmp_path):
     path = write(result.dataset, p.contract, tmp_path).path
     with netCDF4.Dataset(path) as nc:
         assert nc["tas"].dtype == np.float32 and nc["tas"]._FillValue == np.float32(1e20)
+        # cc-plugin-wcrp wants missing_value next to _FillValue, same value and type.
+        assert nc["tas"].missing_value == np.float32(1e20)
+        assert nc["tas"].missing_value.dtype == np.float32
         assert nc["tas"].coordinates == "height"
         for name in ("time", "lat", "lon", "height", "time_bnds", "lat_bnds", "lon_bnds"):
             assert "_FillValue" not in nc[name].ncattrs(), name
+            assert "missing_value" not in nc[name].ncattrs(), name
         for name in ("time_bnds", "lat_bnds", "lon_bnds"):
             assert "coordinates" not in nc[name].ncattrs(), name
         assert nc["time"].dtype == np.float64 and nc["time_bnds"].dtype == np.float64

@@ -372,7 +372,9 @@ into the CF `history` attribute when the file is written.
   An existing file is not replaced without `overwrite=True`.
 - Each file gets its own `tracking_id` and `creation_date`; `history` lists the steps that ran. The input calendar is
   kept. Time and its bounds are written as float64 in `days since 1850-01-01` (AWI production's choice; a
-  parameter): midpoints fall at 12:00, which integer days can't hold. Coordinates and bounds get no `_FillValue`, and
+  parameter): midpoints fall at 12:00, which integer days can't hold. The output variable gets both `_FillValue` and
+  `missing_value` (1e20, in its own type): CF accepts either, CMIP7's checker (cc-plugin-wcrp) wants both, and the
+  `fill_value_set` check asks for both. Coordinates and bounds get neither, and
   bounds no `coordinates` attribute (xarray would list the scalar height on them). The output variable is compressed
   as CMOR does (deflate level 1, shuffle, one on-disk chunk per time step: netCDF's own chunks span many steps,
   and writing step by step then recompressed each chunk once per step, 74 s instead of 4 s for 400 MB). How the input was stored (XIOS writes blosc_zstd with one chunk per time

@@ -181,17 +181,22 @@ def time_method_matches(ds: xr.Dataset, contract: Contract) -> CheckResult:
 
 @check("fill_value_set")
 def fill_value_set(ds: xr.Dataset, contract: Contract) -> CheckResult:
-    """The output variable's _FillValue encoding is the table's missing value (1e20)."""
+    """The output variable's _FillValue and missing_value are both the table's missing value
+    (1e20). CF lets a file give either; CMIP7's checker (cc-plugin-wcrp) wants both."""
     name, want = contract.output_name, contract.variable.missing_value
     if name not in ds.data_vars:
         return CheckResult("fill_value_set", FAIL, name, f"no {name!r}")
-    have = ds[name].encoding.get("_FillValue")
-    if have is None:
-        return CheckResult("fill_value_set", FAIL, name, f"no _FillValue (expected {want:g})")
     # Compare in the variable's own dtype: a float32 variable stores 1e20 as float32(1e20).
     dtype = ds[name].dtype if np.issubdtype(ds[name].dtype, np.floating) else np.dtype("float64")
-    if dtype.type(have) != dtype.type(want):
-        return CheckResult("fill_value_set", FAIL, name, f"_FillValue {have!r}, expected {want:g}")
+    problems = []
+    for key in ("_FillValue", "missing_value"):
+        have = ds[name].encoding.get(key)
+        if have is None:
+            problems.append(f"no {key} (expected {want:g})")
+        elif dtype.type(have) != dtype.type(want):
+            problems.append(f"{key} {have!r}, expected {want:g}")
+    if problems:
+        return CheckResult("fill_value_set", FAIL, name, "; ".join(problems))
     return CheckResult("fill_value_set", PASS, name)
 
 

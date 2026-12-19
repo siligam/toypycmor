@@ -51,6 +51,14 @@ def _fill_minus_999(ds):
     ds["tas"].encoding["_FillValue"] = -999.0
 
 
+def _no_missing_value(ds):
+    ds["tas"].encoding.pop("missing_value")
+
+
+def _missing_value_differs(ds):
+    ds["tas"].encoding["missing_value"] = 1e30
+
+
 def _wrong_order(ds):
     ds["tas"] = ds["tas"].transpose("lat", "time", "lon")
 
@@ -101,6 +109,8 @@ CASES = [
     ("variable_attrs_correct", _no_cell_methods, "cell_methods missing"),
     ("fill_value_set", _no_fill, "no _FillValue"),
     ("fill_value_set", _fill_minus_999, "_FillValue -999.0, expected 1e+20"),
+    ("fill_value_set", _no_missing_value, "no missing_value (expected 1e+20)"),
+    ("fill_value_set", _missing_value_differs, "missing_value 1e+30, expected 1e+20"),
     ("dimensions_correct", _wrong_order, "expected ('time', 'lat', 'lon')"),
     ("coordinate_attrs_correct", _lat_units, "lat: units='degrees'"),
     ("scalar_coordinates_correct", _height_10m, "value 10, expected 2"),

@@ -122,7 +122,7 @@ Scopes: `input` expectations about the raw data, checked before any step; `outpu
 | `coordinates_attr_consistent` | output | The output variable's 'coordinates' attribute names only variables that exist. |
 | `coordinates_monotonic` | output | Coordinates are strictly monotonic in the table's stored_direction (wcrp VAR005). |
 | `dimensions_correct` | output | The output role's dimensions are the table's, in CF order (time, level, lat, lon). |
-| `fill_value_set` | output | The output variable's _FillValue encoding is the table's missing value (1e20). |
+| `fill_value_set` | output | The output variable's _FillValue and missing_value are both the table's missing value |
 | `frequency_matches` | output | The time axis is regular, without gaps or duplicates, at the compound name's frequency. |
 | `global_attributes_match` | file | The global attributes describe this contract (valid terms can still be the wrong ones). |
 | `global_attributes_valid` | file | esgvoc accepts the global attributes: all required ones present, every term known. |
@@ -218,7 +218,7 @@ The output role's dimensions are the table's, in CF order (time, level, lat, lon
 
 ### fill_value_set
 
-The output variable's _FillValue encoding is the table's missing value (1e20).
+The output variable's _FillValue and missing_value are both the table's missing value
 
 - scope: output
 - applies: always
@@ -409,7 +409,7 @@ Kinds: `metadata` leaves the data variable's values alone; `data` may change the
 | `set_spatial_bounds` | describe | Latitude and longitude bounds halfway between points, all float64; latitude kept in ±90. |
 | `set_time_bounds` | describe | Time bounds: the calendar period of each value (month start to next month start). |
 | `set_time_midpoint` | describe | Move each time value to the midpoint of its bounds. |
-| `set_variable_attributes` | describe | The table's standard_name, long_name, cell_methods and positive; _FillValue 1e20. |
+| `set_variable_attributes` | describe | The table's standard_name, long_name, cell_methods and positive; _FillValue and |
 | `time_mean` | data | Average to the compound name's frequency (daily -> monthly); drops the old time bounds. |
 
 ### convert_units
@@ -540,7 +540,7 @@ Move each time value to the midpoint of its bounds.
 
 ### set_variable_attributes
 
-The table's standard_name, long_name, cell_methods and positive; _FillValue 1e20.
+The table's standard_name, long_name, cell_methods and positive; _FillValue and
 
 - kind: describe
 - requires: `output_present`, `time_method_matches`

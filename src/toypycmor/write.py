@@ -11,7 +11,8 @@
 4. Only then is it renamed to its final name. A failed check removes the temporary file.
 
 Each file gets its own ``tracking_id``. Time and its bounds are written as float64 in
-``time_units`` with the data's own calendar; coordinates and bounds get no ``_FillValue``.
+``time_units`` with the data's own calendar; coordinates and bounds get no ``_FillValue`` or
+``missing_value``.
 The output variable is compressed as CMOR does: deflate level 1 with shuffle, one on-disk chunk per
 time step. How the input
 files were stored (compression filters such as XIOS's blosc_zstd, on-disk chunks, the source
@@ -164,9 +165,8 @@ def _encode(ds: xr.Dataset, contract: Contract, time_units: str) -> xr.Dataset:
         if var == name:
             continue
         # CF: no fill value on coordinates and bounds.
-        out[var].encoding = {
-            k: v for k, v in out[var].encoding.items() if k not in ("_FillValue", "coordinates")
-        }
+        dropped = ("_FillValue", "missing_value", "coordinates")
+        out[var].encoding = {k: v for k, v in out[var].encoding.items() if k not in dropped}
         out[var].encoding["_FillValue"] = None
         if var in out.data_vars:
             # Bounds: xarray would list scalar coordinates (height) on them too.

@@ -508,7 +508,8 @@ def set_coordinate_attributes(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
     kind="describe",
 )
 def set_variable_attributes(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
-    """The table's standard_name, long_name, cell_methods and positive; _FillValue 1e20."""
+    """The table's standard_name, long_name, cell_methods and positive; _FillValue and
+    missing_value 1e20 (CMIP7's checker wants both)."""
     spec = contract.variable
     name = contract.output_name
     if name not in ds.data_vars:
@@ -524,7 +525,8 @@ def set_variable_attributes(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
         attrs["positive"] = spec.positive
     new = da.copy(deep=False)
     new.attrs = attrs
-    new.encoding = {**da.encoding, "_FillValue": spec.missing_value}
+    fill = spec.missing_value
+    new.encoding = {**da.encoding, "_FillValue": fill, "missing_value": fill}
     return ds.assign({name: new})
 
 

@@ -129,6 +129,7 @@ def cmorized(contract: Contract, n_time: int = 24) -> xr.Dataset:
     data_vars[spec.out_name] = (tuple(dims), data, var_attrs)
     ds = xr.Dataset(data_vars, coords=coords)
     ds[spec.out_name].encoding["_FillValue"] = spec.missing_value
+    ds[spec.out_name].encoding["missing_value"] = spec.missing_value
     if spec.time_axis is not None:
         ds[spec.time_axis.out_name].encoding.update(
             units="days since 1850-01-01", calendar="proleptic_gregorian", dtype="float64"
