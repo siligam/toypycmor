@@ -7,11 +7,11 @@ import dask.array as da
 import numpy as np
 import pytest
 import xarray as xr
-from conftest import IDENTITY, MODEL, RULES, XIOS_PLEV_HPA
+from conftest import GRID, IDENTITY, MODEL, RULES, XIOS_PLEV_HPA, monthly_time
 from test_check_cost import CountingSource
 
 from toypycmor.checks import CHECKS, Status, run_checks
-from toypycmor.contract import Input, InputSpec, ModelSetup
+from toypycmor.contract import Input, InputSpec, ModelSetup, build_contract
 from toypycmor.pipeline import Pipeline, validate, validate_rule
 from toypycmor.run import RunError
 from toypycmor.run import run as run_pipeline
@@ -291,3 +291,24 @@ def test_scale_by_takes_a_constant_with_units(tas_contract, make_xios):
 def test_scale_by_checks_its_constant(tas_contract, params, message):
     found = ScaleBy(**params).problems(tas_contract)
     assert any(message in f for f in found), found
+
+
+def test_time_mean_weights_each_month_by_its_days():
+    # A yearly mean of monthly means: January counts 31 days, February 28 (29 in 2000). The
+    # plain mean of the twelve values gave every month the same weight.
+    contract = build_contract(
+        "atmos.tas.tavg-h2m-hxy-u.yr.glb", IDENTITY, InputSpec([Input("2t", units="K")]), GRID
+    )
+    mid, _ = monthly_time(24, "2000-01")
+    year = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+    days = np.array([*year[:1], 29, *year[2:], *year])
+    values = np.arange(24.0)
+    values[13] = np.nan  # a missing February: left out, weights of the rest
+    tas = xr.DataArray(values[:, None], dims=("time", "lat"), attrs={"units": "K"})
+    ds = xr.Dataset({"tas": tas}, coords={"time": mid, "lat": [0.0]})
+    out = resolve_step("time_mean")(ds, contract)
+    first = np.average(values[:12], weights=days[:12])
+    keep = np.arange(12, 24) != 13
+    second = np.average(values[12:][keep], weights=days[12:][keep])
+    np.testing.assert_allclose(out["tas"].values[:, 0], [first, second])
+    assert first != values[:12].mean()

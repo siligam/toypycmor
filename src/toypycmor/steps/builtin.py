@@ -15,6 +15,7 @@ import xarray as xr
 from toypycmor.checks.roles import bounds_variable, output_variable, time_coordinate
 from toypycmor.contract import Axis, Contract
 from toypycmor.contract.cell_methods import input_time_method, time_method
+from toypycmor.contract.variable import APPROX_INTERVAL_DAYS
 from toypycmor.infer_freq import infer_frequency
 from toypycmor.steps.registry import Step, StepError, step
 from toypycmor.timeaxis import PERIOD_FREQUENCIES, durations_days, midpoints, period_bounds
@@ -287,6 +288,24 @@ def convert_units(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
 _RESAMPLE = {"day": "D", "mon": "MS", "yr": "YS"}
 
 
+def _weighted_mean(da: xr.DataArray, time: str, per: dict, spacing_days: float) -> xr.DataArray:
+    """Mean over each period, each step weighted by the length of its own period: a yearly mean
+    of months counts January 31 days and February 28. Missing values are left out, as by
+    ``mean``; a point with none in the period is missing.
+
+    Steps of a day or less are all the same length (6-hourly, daily); only monthly input (for a
+    yearly mean) needs weights, the steps counted as months as ``input_frequency`` does.
+    """
+    if spacing_days < 0.85 * APPROX_INTERVAL_DAYS["mon"]:
+        return da.resample(per).mean()
+    days = durations_days(period_bounds(da[time].values, "mon"))
+    weights = xr.DataArray(days, dims=time, coords={time: da[time]})
+    total = (da * weights).resample(per).sum()
+    weight = weights.where(da.notnull()).resample(per).sum()
+    mean = total / weight.where(weight > 0)
+    return mean.astype(da.dtype) if da.dtype.kind == "f" else mean
+
+
 @step(
     requires={"output_present"},
     provides={"frequency_matches", "time_method_matches"},
@@ -301,7 +320,9 @@ _RESAMPLE = {"day": "D", "mon": "MS", "yr": "YS"}
 def time_mean(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
     """Average to the compound name's frequency (daily -> monthly); drops the old time bounds.
 
-    Refuses incomplete periods (a January with 24 of 31 days) instead of averaging them.
+    Each step counts by the length of its own period, so a yearly mean of months weights
+    January by 31 days and February by 28. Refuses incomplete periods (a January with 24 of 31
+    days) instead of averaging them.
     """
     frequency = contract.variable.frequency
     if frequency not in _RESAMPLE:
@@ -335,8 +356,8 @@ def time_mean(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
     have, source = input_time_method(dict(ds[name].attrs))
     if have not in (None, "mean", "point"):
         raise StepError(f"{name}: {source}; a mean of those isn't a plain time mean")
-    mean = ds[name].resample(per).mean(keep_attrs=True)
-    mean.attrs = {k: v for k, v in mean.attrs.items() if k != "online_operation"}
+    mean = _weighted_mean(ds[name], time, per, found.delta_days)
+    mean.attrs = {k: v for k, v in ds[name].attrs.items() if k != "online_operation"}
     mean.attrs["cell_methods"] = "time: mean"
     old = ds[time]
     attrs = {k: v for k, v in old.attrs.items() if k != "bounds"}
