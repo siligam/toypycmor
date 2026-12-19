@@ -131,6 +131,7 @@ Scopes: `input` expectations about the raw data, checked before any step; `outpu
 | `scalar_coordinates_correct` | output | Scalar coordinates (height 2 m) exist with the table's value and attributes. |
 | `spatial_bounds_present` | output | Latitude and longitude have float64 bounds variables, when the table requires bounds. |
 | `time_bounds_present` | output | The time coordinate has a CF bounds variable, when the table requires bounds. |
+| `time_method_matches` | output | The output role's values are taken over time as the table says: its ``cell_methods`` |
 | `time_midpoint_correct` | output | Each time value is the midpoint of its bounds. |
 | `units_correct` | output | The output role's units are the table's, spelled as the table spells them. |
 | `units_known` | output | The variable in the output role has a units attribute. |
@@ -322,6 +323,17 @@ The time coordinate has a CF bounds variable, when the table requires bounds.
 - provided by: `set_time_bounds`
 - invalidated by: `time_mean`
 - required by: `set_time_midpoint`
+- source: `src/toypycmor/checks/output.py`
+
+### time_method_matches
+
+The output role's values are taken over time as the table says: its ``cell_methods``
+
+- scope: output
+- applies: only when the contract needs it (`_has_time_method`); otherwise the result is `na`
+- provided by: `time_mean`
+- invalidated by: -
+- required by: `set_variable_attributes`
 - source: `src/toypycmor/checks/output.py`
 
 ### time_midpoint_correct
@@ -530,7 +542,7 @@ Move each time value to the midpoint of its bounds.
 The table's standard_name, long_name, cell_methods and positive; _FillValue 1e20.
 
 - kind: describe
-- requires: `output_present`
+- requires: `output_present`, `time_method_matches`
 - provides: `fill_value_set`, `variable_attrs_correct`
 - invalidates: -
 - parameters: none
@@ -542,7 +554,7 @@ Average to the compound name's frequency (daily -> monthly); drops the old time 
 
 - kind: data
 - requires: `output_present`
-- provides: `frequency_matches`
+- provides: `frequency_matches`, `time_method_matches`
 - invalidates: `fill_value_set`, `time_bounds_present`, `time_midpoint_correct`, `variable_attrs_correct`
 - parameters: none
 - source: `src/toypycmor/steps/builtin.py`

@@ -182,7 +182,14 @@ CheckResult(name, status, subject, message)  # status: pass | fail | na
 - **Cost rule:** a check reads metadata and small coordinate or bounds arrays, never the data variable. A test runs
   every check on Dask data and fails if one computes the data variable.
 - **Attestation.** Some properties can't be seen in the data: "is a time mean", "is de-accumulated". For those the
-  check only sees what a step wrote (`cell_methods`, units). That is said plainly where it applies.
+  check only sees what the input or a step wrote (`cell_methods`, units). That is said plainly where it applies.
+- **How values were taken over time** (`time_method_matches`): the method word in the time part of `cell_methods`
+  (`mean`, `point`, `maximum`) must be the table's. XIOS writes it on every variable (`time: mean (interval: 6 h)`,
+  also `online_operation`), so monthly XIOS means pass as they are; `time_mean` writes `time: mean`;
+  `linear_combination` keeps its terms' method, the same for all. `set_variable_attributes` requires the check
+  before it writes the table's string, so the stamp can't hide a mismatch: AWI-ESM3's `mx2t` (a mean of 6-hourly
+  maxima) is refused for `tasmax`, which the table says is a maximum. Not compared: masks (`where land`), and
+  climatological methods (`within days ... over days`), which are refused because no step makes them.
 
 One `Finding` type (check, subject, message, step) is used by validation, `diagnose`, the run and the reopen check.
 

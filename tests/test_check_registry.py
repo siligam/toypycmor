@@ -29,6 +29,7 @@ OUTPUT_CHECKS = {
     "time_midpoint_correct",
     "units_correct",
     "units_known",
+    "time_method_matches",
     "variable_attrs_correct",
     "vertical_levels_correct",
 }

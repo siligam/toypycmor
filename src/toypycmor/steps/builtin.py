@@ -14,6 +14,7 @@ import xarray as xr
 
 from toypycmor.checks.roles import bounds_variable, output_variable, time_coordinate
 from toypycmor.contract import Axis, Contract
+from toypycmor.contract.cell_methods import input_time_method, time_method
 from toypycmor.infer_freq import infer_frequency
 from toypycmor.steps.registry import Step, StepError, step
 from toypycmor.timeaxis import PERIOD_FREQUENCIES, durations_days, midpoints, period_bounds
@@ -151,6 +152,9 @@ def linear_combination(ds: xr.Dataset, contract: Contract, params: LinearCombina
     input edge's job.
     """
     names = [contract.inputs[t.input].variable for t in params.terms]
+    methods = {ds[n].attrs.get("cell_methods") for n in names}
+    if len(methods) > 1:
+        raise StepError(f"the terms are taken differently over time: {sorted(map(str, methods))}")
     units = []
     for name in names:
         have = ds[name].attrs.get("units")
@@ -167,6 +171,9 @@ def linear_combination(ds: xr.Dataset, contract: Contract, params: LinearCombina
         total = value * term.factor if total is None else total + value * term.factor
     assert isinstance(total, xr.DataArray)
     result = total.rename(contract.output_name).assign_attrs(units=units[0])
+    (method,) = methods
+    if method is not None:  # the same for every term, so the sum's too
+        result = result.assign_attrs(cell_methods=method)
     return ds.drop_vars(names).assign({contract.output_name: result})
 
 
@@ -282,7 +289,7 @@ _RESAMPLE = {"day": "D", "mon": "MS", "yr": "YS"}
 
 @step(
     requires={"output_present"},
-    provides={"frequency_matches"},
+    provides={"frequency_matches", "time_method_matches"},
     invalidates={
         "time_bounds_present",
         "time_midpoint_correct",
@@ -322,7 +329,15 @@ def time_mean(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
             f"{time}: {short.size} of {counts.size} periods incomplete (first: "
             f"{counts[time].values[i]} has {int(counts.values[i])} of {int(expected[i])} steps)"
         )
+    want = time_method(contract.variable.cell_methods)
+    if want != "mean":
+        raise StepError(f"time_mean makes time means; the table wants time: {want}")
+    have, source = input_time_method(dict(ds[name].attrs))
+    if have not in (None, "mean", "point"):
+        raise StepError(f"{name}: {source}; a mean of those isn't a plain time mean")
     mean = ds[name].resample(per).mean(keep_attrs=True)
+    mean.attrs = {k: v for k, v in mean.attrs.items() if k != "online_operation"}
+    mean.attrs["cell_methods"] = "time: mean"
     old = ds[time]
     attrs = {k: v for k, v in old.attrs.items() if k != "bounds"}
     out = ds.drop_dims(time).assign({name: mean})
@@ -488,7 +503,7 @@ def set_coordinate_attributes(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
 
 
 @step(
-    requires={"output_present"},
+    requires={"output_present", "time_method_matches"},
     provides={"variable_attrs_correct", "fill_value_set"},
     kind="describe",
 )

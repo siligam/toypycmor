@@ -59,6 +59,7 @@ def test_what_the_tas_list_assumes_of_its_input(tas_contract):
         "coordinate_values_in_range",
         "coordinates_monotonic",
         "frequency_matches",
+        "time_method_matches",  # monthly XIOS means are already time means
     }
     assert pipeline.not_applicable == {"vertical_levels_correct"}
     assert "assumed of the input: coordinate_values_in_range" in str(pipeline)

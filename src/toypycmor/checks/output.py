@@ -20,6 +20,12 @@ from toypycmor.checks.roles import (
     time_coordinate,
 )
 from toypycmor.contract import Axis, Contract
+from toypycmor.contract.cell_methods import (
+    CellMethodsError,
+    input_time_method,
+    time_method,
+    time_methods,
+)
 from toypycmor.infer_freq import infer_frequency
 from toypycmor.timeaxis import midpoints
 from toypycmor.units import UnitsError, same_units
@@ -44,6 +50,10 @@ def _has_spatial_bounds(contract: Contract) -> bool:
     return any(
         a.axis in ("X", "Y") and a.must_have_bounds for a in contract.variable.dimension_axes
     )
+
+
+def _has_time_method(contract: Contract) -> bool:
+    return bool(time_methods(contract.variable.cell_methods))
 
 
 def _has_spacing(contract: Contract) -> bool:
@@ -132,6 +142,41 @@ def variable_attrs_correct(ds: xr.Dataset, contract: Contract) -> CheckResult:
     if spec.positive:
         expected["positive"] = spec.positive
     return _result("variable_attrs_correct", _attr_problems(ds[name].attrs, expected), name)
+
+
+@check("time_method_matches", applies=_has_time_method)
+def time_method_matches(ds: xr.Dataset, contract: Contract) -> CheckResult:
+    """The output role's values are taken over time as the table says: its ``cell_methods``
+    (from XIOS, or set by a step such as ``time_mean``) name the same method (``mean``,
+    ``point``, ``maximum``) as the table's. Before a combination makes the output, every input
+    must. Masks (``where land``) are not compared."""
+    table = contract.variable.cell_methods
+    var = output_variable(ds, contract)
+    try:
+        want = time_method(table)
+    except CellMethodsError:
+        subject = var or contract.output_name
+        return CheckResult("time_method_matches", FAIL, subject, f"table {table!r}: not supported")
+    if want is None:
+        return CheckResult("time_method_matches", NA, var or contract.output_name, "no time method")
+    names = [var] if var else [i.variable for i in contract.inputs.values() if i.variable in ds]
+    if not names:
+        return CheckResult("time_method_matches", FAIL, contract.output_name, "no variable yet")
+    problems = []
+    for name in names:
+        try:
+            have, source = input_time_method(dict(ds[name].attrs))
+        except CellMethodsError as err:
+            problems.append(f"{name}: {err}")
+            continue
+        if have is None:
+            problems.append(f"{name}: {source}, so how it was taken over time is unknown")
+        elif have != want:
+            problems.append(f"{name}: {source} is time: {have}")
+    if problems:
+        message = "; ".join(problems) + f" (the table wants time: {want}, {table!r})"
+        return CheckResult("time_method_matches", FAIL, ", ".join(names), message)
+    return CheckResult("time_method_matches", PASS, ", ".join(names))
 
 
 @check("fill_value_set")

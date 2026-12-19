@@ -154,7 +154,7 @@ uv run toypycmor diagnose run.yaml rsut
 ```
 rule rsut -> atmos.rsut.tavg-u-hxy-u.mon.glb
   rule       ok
-    note: assumed of the input: coordinate_values_in_range, coordinates_monotonic, frequency_matches, input_units_match, inputs_present
+    note: assumed of the input: coordinate_values_in_range, coordinates_monotonic, frequency_matches, input_units_match, inputs_present, time_method_matches
   vocabulary ok
   inputs     ok
     note: input_units_match: 'tisr' had no units; 'J m-2' from awiesm3.units:XIOS
