@@ -158,7 +158,7 @@ def test_linear_combination_checks_its_terms(rsut_contract):
         ("1 metre", "period: '1 metre' is not a duration"),
         ("0 s", "period: '0 s' is not a positive duration"),
         ("an hour", "period: can't parse duration 'an hour'"),
-        (None, "period: no accumulation period: set [model] accumulation_period in the run file"),
+        (None, "period: no accumulation period: set model.accumulation_period in the run file"),
     ],
 )
 def test_deaccumulate_checks_its_period(rsut_contract, period, message):

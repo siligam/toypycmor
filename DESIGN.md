@@ -169,7 +169,7 @@ CheckResult(name, status, subject, message)  # status: pass | fail | na
 - **Input checks** are expectations about the raw data ("`2t` is in K"). They only check. An input without any
   units attribute fails too, since derived units need a start. Which units a model writes without saying so is a
   fact about the model, not about one rule: it lives once in the model module (`awiesm3.units:XIOS`), named by the
-  run file (`[input] units`). The input edge fills in from it only where a file has no units, never over units it
+  run file (`input.units`). The input edge fills in from it only where a file has no units, never over units it
   has, and the check reports where they came from. The rule's per-input `units` stay a pure expectation. (The earlier version had a units hint that wrote `K`
   onto a file in °C, and every later check then passed.) The table is still an assumption about what the model
   writes, not a check on the values: a file in °C without a units attribute gets `K` and passes, declared units or
@@ -227,7 +227,7 @@ def linear_combination(ds, contract, params): ...
   adds terms in the first term's units (others converted; terms that measure different things are refused), and
   `deaccumulate` divides by the accumulation period in seconds, so `J m-2` becomes `J m-2 s-1`. The period is set
   by the model's time step and output frequency (LR 1 hour, HR 6 hours), not by the variable, so it is set once in
-  the run file (`[model] accumulation_period`); a step's own `period` overrides it for one rule. `convert_units` then
+  the run file (`model.accumulation_period`); a step's own `period` overrides it for one rule. `convert_units` then
   goes to the table's units. A forgotten or wrong step shows up as a units error (`can't convert 'J m-2' to
   'W m-2'`), not as numbers off by 3600. pycmor's rules write the factor and the result units by hand
   (`lr_terms` ±1/3600 with `lr_units`); nothing checks that the two agree.
@@ -236,7 +236,7 @@ def linear_combination(ds, contract, params): ...
   takes geopotential to height), so the units still follow from the steps and `convert_units` does the rest.
   pycmor has these constants inside one scale factor per rule (0.2777 = 1000/3600, 0.10197 = 1/9.80665).
   A period copied from another setup would still give the right units and wrong numbers, so the run file can
-  name the run's esm-tools `finished_config.yaml` (`[model] finished_config`, relative to the run file). The model's
+  name the run's esm-tools `finished_config.yaml` (`model.finished_config`, relative to the run file). The model's
   `oifs.time_step * oifs.output_step_freq` (LR: 3600 s * 1) is compared with `accumulation_period`: `diagnose` notes a
   disagreement and `cmorize` warns (`ConfigMismatchWarning`). The run file's value is still the one used, and
   nothing else is read from that file (`toypycmor.esmtools`).
@@ -334,7 +334,7 @@ into the CF `history` attribute when the file is written.
   the common part. Gaps and duplicates are named as ranges before any step runs (`missing 2000-03..2000-05,
   2001-11`), stepping through the data's own calendar, for daily, monthly and yearly input. The model's global
   attributes are dropped; variable attributes (units) are kept. (`xr.merge(combine_attrs="drop")` drops both.)
-- **Run file:** `[model] accumulation_period` (and optionally `finished_config`), `[input] directory, years, units` (the model's units table) and `[output] root, time_units`, paths relative to the run file.
+- **Run file:** `model: accumulation_period` (and optionally `finished_config`), `input: directory, years, units` (the model's units table) and `output: root, time_units`, paths relative to the run file.
   `cmorize(rule, run)` does validation, the vocabulary check, input, run and write, in that order: everything that
   can be checked without data is checked before the files are opened.
 - **Output:** `write(ds, contract, root)`. The contract is checked against the vocabularies and the data against every

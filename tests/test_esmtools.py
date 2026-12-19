@@ -113,8 +113,7 @@ def test_diagnose_notes_the_mismatch_and_still_runs(xios_files, tmp_path):
     wrong = dataclasses.replace(model(tmp_path, "6 hours"))
     found = diagnose(RSUT, RunConfig(IDENTITY, model=wrong, input_dir=xios_files.directory))
     assert any(
-        n.startswith("warning: [model] accumulation_period is '6 hours'")
-        for n in found["rule"].notes
+        n.startswith("warning: model.accumulation_period is '6 hours'") for n in found["rule"].notes
     )
     agreeing = diagnose(
         RSUT, RunConfig(IDENTITY, model=model(tmp_path), input_dir=xios_files.directory)

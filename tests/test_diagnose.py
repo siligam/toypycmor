@@ -57,7 +57,7 @@ def test_problems_in_every_stage_at_once(xios_files):
         Status.SKIPPED,
     ]
     text = str(found)
-    assert "period: no accumulation period: set [model] accumulation_period" in text
+    assert "period: no accumulation period: set model.accumulation_period" in text
     assert "did you mean 'piControl'?" in text
     assert (
         "time_counter: tisr 24 values, 2000-01-16 .. 2001-12-16; "

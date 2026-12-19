@@ -4,7 +4,7 @@ esm-tools writes the fully resolved configuration of a run to
 ``config/<expid>_finished_config.yaml``. Its component sections hold the model time step
 (``time_step``, seconds) and how often the model wrote output (``output_step_freq``, in
 steps). Accumulated fields (radiation, precipitation) then span ``time_step *
-output_step_freq`` seconds, which is the ``[model] accumulation_period`` of the run file. The
+output_step_freq`` seconds, which is the ``model.accumulation_period`` of the run file. The
 run file's value stays the one that is used; this module only compares the two, so a period
 copied from another setup is noticed.
 
@@ -76,7 +76,7 @@ def accumulation_mismatch(model: ModelSetup) -> str | None:
     given = model.accumulation_period
     if given is None:
         return (
-            f"[model] accumulation_period is not set; {model.finished_config.name} says "
+            f"model.accumulation_period is not set; {model.finished_config.name} says "
             f"{expected:g} s ({COMPONENT}.time_step * {COMPONENT}.output_step_freq)"
         )
     try:
@@ -85,7 +85,7 @@ def accumulation_mismatch(model: ModelSetup) -> str | None:
         return None  # the run file loader already refused it
     if abs(seconds - expected) > 1e-9 * expected:
         return (
-            f"[model] accumulation_period is {given!r} ({seconds:g} s) but "
+            f"model.accumulation_period is {given!r} ({seconds:g} s) but "
             f"{model.finished_config.name} says {expected:g} s "
             f"({COMPONENT}.time_step * {COMPONENT}.output_step_freq): "
             "deaccumulate would divide by the wrong period"

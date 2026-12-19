@@ -172,13 +172,13 @@ def linear_combination(ds: xr.Dataset, contract: Contract, params: LinearCombina
 
 @dataclass(frozen=True)
 class Deaccumulate:
-    period: str | None = None  # default: the run file's [model] accumulation_period
+    period: str | None = None  # default: the run file's model.accumulation_period
 
     def seconds(self, contract: Contract) -> float:
         period = self.period or contract.model.accumulation_period
         if period is None:
             raise UnitsError(
-                "no accumulation period: set [model] accumulation_period in the run file"
+                "no accumulation period: set model.accumulation_period in the run file"
             )
         return duration_seconds(period)
 
@@ -202,7 +202,7 @@ def deaccumulate(ds: xr.Dataset, contract: Contract, params: Deaccumulate) -> xr
     The units follow: ``J m-2`` over ``"1 hour"`` becomes ``J m-2 s-1``, which ``convert_units``
     then writes as the table's ``W m-2``. The period is the model's output setting (time step
     and output frequency); the data can't show it. It comes from the run file's
-    ``[model] accumulation_period``; ``period`` on the step overrides it for one rule.
+    ``model.accumulation_period``; ``period`` on the step overrides it for one rule.
     """
     name = _output(ds, contract)
     da = ds[name]

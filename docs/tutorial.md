@@ -221,7 +221,7 @@ The inputs are not cut to their common part. Other problems are named the same w
 | a file in °C under a rule expecting K | `'2t' says units='degC', but the rule expects 'K'` |
 | no units in the file and none in the units table | `'tisr' has no units attribute; ... add it to the model's units table` |
 | `deaccumulate` left out | `[4 convert_units] ... can't convert 'J m-2' to 'W m-2'` |
-| no accumulation period anywhere | `period: no accumulation period: set [model] accumulation_period in the run file` |
+| no accumulation period anywhere | `period: no accumulation period: set model.accumulation_period in the run file` |
 | `experiment_id = "picontrol"` | `'picontrol' is not a CMIP7 experiment term; did you mean 'piControl'?` |
 | a step name typo | `no step 'set_time_bound'; did you mean 'set_time_bounds'?` |
 | `xios_time` before `linear_combination` | `[1 xios_time] dimensions_correct (rsut): ... no output variable yet`, and `fix: moving step 2 linear_combination before step 1 xios_time makes the run pass` |

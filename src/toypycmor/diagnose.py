@@ -204,7 +204,7 @@ def _inputs_stage(
 def diagnose(rule: Rule, config: RunConfig) -> Diagnosis:
     """Report every stage of ``cmorize(rule, config)`` that can run; write nothing."""
     if config.input_dir is None:
-        raise ValueError("the run file needs [input] directory")
+        raise ValueError("the run file needs input.directory")
     contract = rule.contract(config.identity, config.model)
     stages = []
     rule_stage, pipeline = _rule_stage(rule, contract)
