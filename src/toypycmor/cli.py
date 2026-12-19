@@ -3,7 +3,7 @@
 The run file's directory is put on ``sys.path``, so model modules kept next to it
 (``awiesm3/steps.py``, ``awiesm3/units.py``) are importable by the names the rules use.
 Exit status 1 if any rule fails. ``diagnose --json`` prints one JSON document instead of text:
-``{"format": "toypycmor.diagnose/1", "ok": ..., "rules": [...]}``, each rule as
+``{"format": "toypycmor.diagnose/2", "ok": ..., "rules": [...]}``, each rule as
 ``Diagnosis.as_dict`` gives it, or ``{..., "ok": false, "error": ..., "problems": [...]}`` when the
 run file or the rule names are wrong.
 """
@@ -29,7 +29,7 @@ def _same_output(rules: list[Rule]) -> list[str]:
 
 
 def _print_json(report: dict) -> None:
-    print(json.dumps({"format": "toypycmor.diagnose/1", **report}, indent=2))
+    print(json.dumps({"format": "toypycmor.diagnose/2", **report}, indent=2))
 
 
 def main(argv: list[str] | None = None) -> int:

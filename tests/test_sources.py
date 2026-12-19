@@ -354,7 +354,8 @@ def test_end_of_month_stamps_with_bounds_are_not_a_gap(tmp_path):
     files_with_bounds(tmp_path, cells[:, 1], cells)
     ds = open_parts(tmp_path)
     assert list(ds.data_vars) == ["2t"]  # the bounds were for the check only
-    assert ds.encoding["input_period"] == "mon (from time_counter_bounds)"
+    assert ds.encoding["input_frequency"] == "mon"
+    assert ds.encoding["input_frequency_from"] == "time_counter_bounds"
 
 
 def test_every_other_month_with_bounds(tmp_path):

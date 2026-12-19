@@ -38,6 +38,7 @@ from toypycmor.pipeline import Pipeline, PipelineError, validate
 from toypycmor.rules import Rule, RunConfig
 from toypycmor.run import RunError, StepRecord, run
 from toypycmor.sources import (
+    TIME_STEPS,
     InputError,
     _time_dim,
     input_frequency,
@@ -62,14 +63,46 @@ class Stage:
 
 
 @dataclass(frozen=True)
+class TimeSummary:
+    """The input's time axis: its name, first and last value, frequency and calendar."""
+
+    name: str
+    first: str
+    last: str
+    frequency: str
+    """``mon``, ``day``, ..., or ``irregular``."""
+    frequency_from: str | None = None
+    """The bounds variable the frequency was read from, ``time steps`` without bounds."""
+    calendar: str | None = None
+
+    def __str__(self) -> str:
+        source = ""
+        if self.frequency_from == TIME_STEPS:
+            source = " (from the time steps; no bounds)"
+        elif self.frequency_from:
+            source = f" (from {self.frequency_from})"
+        calendar = f", {self.calendar}" if self.calendar else ""
+        return f"{self.name}: {self.first} .. {self.last}, {self.frequency}{source}{calendar}"
+
+
+@dataclass(frozen=True)
 class InputSummary:
-    """What one named input looks like on disk."""
+    """What one named input looks like on disk. ``error`` is set when it didn't open."""
 
     name: str
     files: tuple[str, ...] = ()
-    shape: str = ""
-    units: str = ""
-    time: str = ""
+    variable: str = ""
+    """The variable's name in the files."""
+    sizes: tuple[tuple[str, int], ...] = ()
+    """Dimension names and lengths, in the variable's order."""
+    dtype: str = ""
+    units: str | None = None
+    """The units the input has, after a units table filled them in; ``None``: no units."""
+    units_from: str | None = None
+    """The units table that gave ``units``, when the files had none."""
+    expected_units: str | None = None
+    """The units the rule expects."""
+    time: TimeSummary | None = None
     error: str = ""
 
     def lines(self) -> list[str]:
@@ -78,8 +111,24 @@ class InputSummary:
             names = [Path(f).name for f in self.files]
             span = names[0] if len(names) == 1 else f"{names[0]} .. {names[-1]}"
             out.append(f"{len(names)} file(s): {span}")
-        out += [x for x in (self.shape, self.units, self.time, self.error) if x]
+        if self.variable:
+            dims = ", ".join(f"{d}={n}" for d, n in self.sizes)
+            out.append(f"{self.variable}({dims}) {self.dtype}")
+            units = self.units if self.units is not None else "no units attribute"
+            units += f" (from {self.units_from})" if self.units_from else ""
+            units += f"; the rule expects {self.expected_units!r}" if self.expected_units else ""
+            out.append(f"units: {units}")
+        if self.time is not None:
+            out.append(str(self.time))
+        if self.error:
+            out.append(self.error)
         return out
+
+    def as_dict(self) -> dict[str, Any]:
+        """JSON-ready: ``sizes`` as a mapping of dimension to length."""
+        data = dataclasses.asdict(self)
+        data["sizes"] = dict(self.sizes)
+        return data
 
 
 @dataclass(frozen=True)
@@ -108,7 +157,7 @@ class Diagnosis:
             "compound_name": self.compound_name,
             "ok": self.ok,
             "stages": [dataclasses.asdict(s) for s in self.stages],
-            "inputs": [dataclasses.asdict(i) for i in self.inputs],
+            "inputs": [i.as_dict() for i in self.inputs],
             "steps_that_ran": [dataclasses.asdict(r) for r in self.record],
             "chunks": chunks,
             "not_checked": ["the written file (diagnose writes nothing)"],
@@ -134,26 +183,33 @@ class Diagnosis:
 
 def _summary(spec: Input, ds: xr.Dataset, output: str) -> InputSummary:
     da = ds[spec.variable]
-    shape = f"{spec.variable}({', '.join(f'{d}={n}' for d, n in da.sizes.items())}) {da.dtype}"
-    units = str(da.attrs.get("units", "no units attribute"))
-    source = ds.encoding.get("units_assumed", {}).get(spec.variable)
-    if source:
-        units += f" (from {source})"
-    if spec.units:
-        units += f"; the rule expects {spec.units!r}"
-    time = ""
+    units = da.attrs.get("units")
+    time = None
     name = _time_dim(ds)
     if name is not None:
         values = ds[name].values
-        calendar = ds[name].encoding.get("calendar", "")
         first, last = values[0], values[-1]
         if np.issubdtype(values.dtype, np.datetime64):
             first, last = (np.datetime_as_string(v, unit="D") for v in (first, last))
-        period = ds.encoding.get("input_period") or input_frequency(values, output) or "irregular"
-        time = f"{name}: {first} .. {last}, {period}"
-        time += f", {calendar}" if calendar else ""
+        frequency = ds.encoding.get("input_frequency")
+        time = TimeSummary(
+            name,
+            str(first),
+            str(last),
+            frequency or input_frequency(values, output) or "irregular",
+            ds.encoding.get("input_frequency_from") if frequency else None,
+            ds[name].encoding.get("calendar") or None,
+        )
     return InputSummary(
-        spec.name, tuple(ds.encoding["source_files"]), shape, f"units: {units}", time
+        spec.name,
+        tuple(ds.encoding["source_files"]),
+        variable=spec.variable,
+        sizes=tuple((str(d), int(n)) for d, n in da.sizes.items()),
+        dtype=str(da.dtype),
+        units=None if units is None else str(units),
+        units_from=ds.encoding.get("units_assumed", {}).get(spec.variable),
+        expected_units=spec.units,
+        time=time,
     )
 
 

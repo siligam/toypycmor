@@ -5,12 +5,14 @@ import json
 import sys
 
 import pytest
+import xarray as xr
 from conftest import EXAMPLES, IDENTITY, MODEL, RULES, write_run
 
 from toypycmor.cli import main
 from toypycmor.contract import ModelSetup
-from toypycmor.diagnose import Status, diagnose
+from toypycmor.diagnose import InputSummary, Status, diagnose
 from toypycmor.rules import RunConfig
+from toypycmor.sources import TIME_STEPS
 
 RSUT = RULES["rsut"]
 TISR, TSR = "atm_remapped_1m_tisr_1m", "atm_remapped_1m_tsr_1m"
@@ -192,6 +194,53 @@ def test_the_chunk_hints_as_data(xios_files):
     assert [r["label"] for r in data["steps_that_ran"]] == [r.label for r in found.record]
 
 
+@pytest.mark.usefixtures("awiesm3_steps")
+def test_inputs_as_data(xios_files):
+    xios_files(TISR, {"tisr": None})
+    xios_files(TSR, {"tsr": "J m-2"}, seed=2)
+    found = diagnose(RSUT, config(xios_files, units_table="awiesm3.units:XIOS"))
+    tisr, tsr = found.as_dict()["inputs"]
+    assert tisr["variable"] == "tisr"
+    assert tisr["sizes"] == {"time_counter": 24, "lat": 8, "lon": 16}
+    assert tisr["dtype"] == "float32"
+    assert (tisr["units"], tisr["units_from"], tisr["expected_units"]) == (
+        "J m-2",
+        "awiesm3.units:XIOS",
+        "J m-2",
+    )
+    assert tsr["units_from"] is None
+    assert tisr["time"] == {
+        "name": "time_counter",
+        "first": "2000-01-16",
+        "last": "2001-12-16",
+        "frequency": "mon",
+        "frequency_from": "time_counter_bounds",
+        "calendar": "gregorian",
+    }
+    assert [len(i["files"]) for i in (tisr, tsr)] == [2, 2]
+
+
+@pytest.mark.usefixtures("awiesm3_steps")
+def test_inputs_without_time_bounds_or_files(xios_files):
+    for path in xios_files(TISR, {"tisr": "J m-2"}):
+        ds = xr.load_dataset(path, decode_times=False).drop_vars("time_counter_bounds")
+        ds["time_counter"].attrs.pop("bounds")
+        ds.to_netcdf(path)
+    found = diagnose(RSUT, config(xios_files))  # and no tsr files at all
+    tisr, tsr = found.inputs
+    assert tisr.time is not None and tisr.time.frequency_from == TIME_STEPS
+    assert str(tisr.time).endswith(", mon (from the time steps; no bounds), gregorian")
+    assert tsr.error.startswith("not opened: input 'tsr': no file in")
+    assert tsr.as_dict()["sizes"] == {} and tsr.time is None
+    assert tsr.lines() == ["tsr", tsr.error]
+
+
+def test_an_input_without_units_reads_as_before():
+    summary = InputSummary("x", variable="x", sizes=(("time", 2),), dtype="float32")
+    assert summary.lines() == ["x", "x(time=2) float32", "units: no units attribute"]
+    assert summary.as_dict()["units"] is None
+
+
 def test_command_line_json(xios_files, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(sys, "path", list(sys.path))  # the command adds the run file's dir
     xios_files(TISR, {"tisr": "J m-2"})
@@ -200,7 +249,7 @@ def test_command_line_json(xios_files, tmp_path, monkeypatch, capsys):
     monkeypatch.syspath_prepend(str(EXAMPLES))
     assert main(["diagnose", "--json", str(run_file), "rsut"]) == 0
     report = json.loads(capsys.readouterr().out)
-    assert report["format"] == "toypycmor.diagnose/1"
+    assert report["format"] == "toypycmor.diagnose/2"
     assert report["ok"] is True
     assert [r["rule"] for r in report["rules"]] == ["rsut"]
     assert main(["diagnose", "--json", str(run_file), "rsut", "tas"]) == 1  # no tas files

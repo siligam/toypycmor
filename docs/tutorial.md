@@ -177,8 +177,9 @@ rule rsut -> atmos.rsut.tavg-u-hxy-u.mon.glb
 ```
 
 For a script or an agent, `diagnose --json` prints the same report as one JSON document: each
-stage with its findings (check, subject, message, step) and notes, what each input looks like,
-the steps that ran and the chunk hints. A wrong run file or rule name comes back as JSON too,
+stage with its findings (check, subject, message, step) and notes, each input (files, variable,
+sizes, dtype, units and the table they came from, the units the rule expects, and the time axis
+with its first and last value, frequency and calendar), the steps that ran and the chunk hints. A wrong run file or rule name comes back as JSON too,
 with its problems listed. The exit status is the same: 1 if any rule fails.
 
 Four stages:

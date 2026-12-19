@@ -43,6 +43,9 @@ from toypycmor.contract.variable import APPROX_INTERVAL_DAYS
 from toypycmor.timeaxis import midpoints, next_period, period_start
 from toypycmor.units import UnitsError, parse_units
 
+# ``input_frequency_from`` when there are no time bounds: the frequency is read from the steps.
+TIME_STEPS = "time steps"
+
 
 class InputError(RuntimeError):
     """The input files are missing, don't fit together, or don't cover what was asked for."""
@@ -301,13 +304,15 @@ def _check_gaps(
         except ValueError as err:
             raise InputError(f"input {name!r}: {err}") from err
         values = midpoints(cells)  # the cell names the period, wherever the time value sits
-        ds.encoding["input_period"] = f"{frequency} (from {bounds})"
+        ds.encoding["input_frequency"] = frequency
+        ds.encoding["input_frequency_from"] = bounds
     else:
         found = input_frequency(values, output)
         if found is None:
             raise InputError(f"input {name!r}: time steps less than an hour apart")
         frequency = found
-        ds.encoding["input_period"] = f"{frequency} (from the time steps; no bounds)"
+        ds.encoding["input_frequency"] = frequency
+        ds.encoding["input_frequency_from"] = TIME_STEPS
     missing, duplicates = gaps_and_duplicates(values, frequency, years)
     if duplicates:
         raise InputError(f"input {name!r}: present twice: {', '.join(duplicates)}")
