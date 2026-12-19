@@ -24,7 +24,7 @@ Paths below are under `src/toypycmor/` unless they start with `tests/`, `docs/` 
 | What the CMOR tables say about a variable | `contract/variable.py`, `contract/compound.py`, `data/` (vendored, don't edit) | `tests/test_contract.py`, `tests/test_vendored_tables.py` |
 | Vocabularies, file names, directories, global attributes | `cv.py` (the only esgvoc import) | `tests/test_cv.py`, `tests/test_write.py` |
 | Writing the file, chunking | `write.py`, `memory.py` | `tests/test_write.py`, `tests/test_memory.py` |
-| `diagnose` report, command line | `diagnose.py`, `cli.py` | `tests/test_diagnose.py`; the commands in `docs/tutorial.md` and CI; the notebook (`examples/awiesm3/check_notebook.py --update`) |
+| `diagnose` report (text and `--json`), command line | `diagnose.py` (`Diagnosis.as_dict`), `cli.py` | `tests/test_diagnose.py`; the commands in `docs/tutorial.md` and CI; the notebook (`examples/awiesm3/check_notebook.py --update`) |
 | Accumulation period against esm-tools | `esmtools.py` | `tests/test_esmtools.py` |
 | Change an error message | where it is raised | grep `tests/` for the old text: tests match on messages; `docs/tutorial.md` has a table of them |
 | Test data | `tests/conftest.py` (contracts and matching datasets) | |
@@ -37,7 +37,11 @@ uv run esgvoc use cmip7@2.5.11                 # once per machine: the pinned vo
 uv run pytest                                  # everything, a few seconds
 uv run pytest tests/test_steps.py -k deaccumulate
 uv run pre-commit run --all-files              # ruff check, ruff format --check, ty (notebook included)
+cd examples/awiesm3 && uv run python make_demo_input.py && uv run toypycmor diagnose --json run.yaml rsut
 ```
+
+`diagnose --json` gives the whole report as data (stages, findings, inputs, steps that ran, chunk hints): use it to
+see what a rule does with real input instead of reading the text output.
 
 CI (`.github/workflows/ci.yml`) runs the same checks and the tests. Run `uv run pre-commit install` once per clone and NEVER commit with `--no-verify`.
 

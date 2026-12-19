@@ -24,6 +24,7 @@ import dataclasses
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import xarray as xr
@@ -96,6 +97,22 @@ class Diagnosis:
 
     def __getitem__(self, name: str) -> Stage:
         return next(s for s in self.stages if s.name == name)
+
+    def as_dict(self) -> dict[str, Any]:
+        """The same report as plain data (``toypycmor diagnose --json``): JSON-ready."""
+        chunks = None
+        if self.chunks is not None:
+            chunks = {**dataclasses.asdict(self.chunks), "warnings": list(self.chunks.warnings)}
+        return {
+            "rule": self.rule,
+            "compound_name": self.compound_name,
+            "ok": self.ok,
+            "stages": [dataclasses.asdict(s) for s in self.stages],
+            "inputs": [dataclasses.asdict(i) for i in self.inputs],
+            "steps_that_ran": [dataclasses.asdict(r) for r in self.record],
+            "chunks": chunks,
+            "not_checked": ["the written file (diagnose writes nothing)"],
+        }
 
     def __str__(self) -> str:
         lines = [f"rule {self.rule} -> {self.compound_name}"]

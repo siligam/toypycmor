@@ -1,6 +1,7 @@
 """diagnose: every stage reported in one pass, nothing written; and the command line."""
 
 import dataclasses
+import json
 import sys
 
 import pytest
@@ -151,6 +152,65 @@ def test_command_line(xios_files, tmp_path, monkeypatch, capsys):
     assert main(["diagnose", str(run_file), "tas"]) == 1  # no tas files here
     assert main(["diagnose", str(run_file), "rsutt"]) == 1
     assert "no rule 'rsutt'; did you mean 'rsut'?" in capsys.readouterr().err
+
+
+@pytest.mark.usefixtures("awiesm3_steps")
+def test_the_report_as_data_says_what_the_text_says(xios_files):
+    xios_files(TISR, {"tisr": "J m-2"})
+    xios_files(TSR, {"tsr": "J m-2"}, years=range(2000, 2003), seed=2)
+    bad = dataclasses.replace(
+        config(xios_files),
+        identity=dataclasses.replace(IDENTITY, experiment_id="picontrol"),
+        model=ModelSetup(),
+    )
+    found = diagnose(RSUT, bad)
+    data = json.loads(json.dumps(found.as_dict()))  # JSON-ready as it is
+    assert data["ok"] is False
+    assert [(s["name"], s["status"]) for s in data["stages"]] == [
+        ("rule", "failed"),
+        ("vocabulary", "failed"),
+        ("inputs", "failed"),
+        ("run", "skipped"),
+    ]
+    for stage, raw in zip(data["stages"], found.stages, strict=True):
+        assert stage["findings"] == [dataclasses.asdict(f) for f in raw.findings]
+        assert stage["notes"] == list(raw.notes)
+    rule = data["stages"][0]["findings"]
+    assert any("model.accumulation_period" in f["message"] for f in rule)
+    assert [i["name"] for i in data["inputs"]] == ["tisr", "tsr"]
+    assert data["steps_that_ran"] == [] and data["chunks"] is None
+
+
+@pytest.mark.usefixtures("awiesm3_steps")
+def test_the_chunk_hints_as_data(xios_files):
+    xios_files("atm_remapped_1m_2t_1m", {"2t": "K"})
+    found = diagnose(RULES["tas"], config(xios_files))
+    data = found.as_dict()
+    assert found.chunks is not None
+    assert data["chunks"]["inputs_per_chunk"] == found.chunks.inputs_per_chunk
+    assert data["chunks"]["warnings"] == list(found.chunks.warnings)
+    assert [r["label"] for r in data["steps_that_ran"]] == [r.label for r in found.record]
+
+
+def test_command_line_json(xios_files, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(sys, "path", list(sys.path))  # the command adds the run file's dir
+    xios_files(TISR, {"tisr": "J m-2"})
+    xios_files(TSR, {"tsr": "J m-2"}, seed=2)
+    run_file = _run_file(tmp_path, xios_files)
+    monkeypatch.syspath_prepend(str(EXAMPLES))
+    assert main(["diagnose", "--json", str(run_file), "rsut"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["format"] == "toypycmor.diagnose/1"
+    assert report["ok"] is True
+    assert [r["rule"] for r in report["rules"]] == ["rsut"]
+    assert main(["diagnose", "--json", str(run_file), "rsut", "tas"]) == 1  # no tas files
+    report = json.loads(capsys.readouterr().out)
+    assert [r["ok"] for r in report["rules"]] == [True, False]
+    assert main(["diagnose", "--json", str(run_file), "rsutt"]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["ok"] is False
+    assert report["problems"] == ["no rule 'rsutt'; did you mean 'rsut'?"]
+    assert capsys.readouterr().err == ""
 
 
 def test_two_rules_for_one_output_are_refused_up_front(xios_files, tmp_path, capsys):

@@ -2,10 +2,14 @@
 
 The run file's directory is put on ``sys.path``, so model modules kept next to it
 (``awiesm3/steps.py``, ``awiesm3/units.py``) are importable by the names the rules use.
-Exit status 1 if any rule fails.
+Exit status 1 if any rule fails. ``diagnose --json`` prints one JSON document instead of text:
+``{"format": "toypycmor.diagnose/1", "ok": ..., "rules": [...]}``, each rule as
+``Diagnosis.as_dict`` gives it, or ``{..., "ok": false, "error": ..., "problems": [...]}`` when the
+run file or the rule names are wrong.
 """
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -24,6 +28,10 @@ def _same_output(rules: list[Rule]) -> list[str]:
     ]
 
 
+def _print_json(report: dict) -> None:
+    print(json.dumps({"format": "toypycmor.diagnose/1", **report}, indent=2))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="toypycmor", description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -38,6 +46,8 @@ def main(argv: list[str] | None = None) -> int:
             nargs="*",
             help="names of the rules to run (default: the run file's select, else all)",
         )
+        if name == "diagnose":
+            cmd.add_argument("--json", action="store_true", help="one JSON document, not text")
         if name == "cmorize":
             cmd.add_argument("--overwrite", action="store_true")
             cmd.add_argument("--version", help="dataset version, default vYYYYMMDD of today")
@@ -49,13 +59,24 @@ def main(argv: list[str] | None = None) -> int:
         config = load_run(run_file)
         rules = pick_rules(config, args.rules)
     except RuleError as err:
-        print(err, file=sys.stderr)
+        if getattr(args, "json", False):
+            _print_json({"ok": False, "error": err.what, "problems": err.problems})
+        else:
+            print(err, file=sys.stderr)
         return 1
 
     same = _same_output(rules)
     if same and args.command == "cmorize":
         print("\n".join(same), file=sys.stderr)
         return 1
+
+    if args.command == "diagnose" and args.json:
+        from toypycmor.diagnose import diagnose
+
+        reports = [diagnose(rule, config).as_dict() for rule in rules]
+        ok = all(r["ok"] for r in reports)
+        _print_json({"ok": ok, "rules": reports})
+        return 0 if ok else 1
 
     failed = 0
     for rule in rules:

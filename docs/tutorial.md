@@ -160,7 +160,7 @@ rule rsut -> atmos.rsut.tavg-u-hxy-u.mon.glb
       2 file(s): atm_remapped_1m_tisr_1m_2000-2000.nc .. atm_remapped_1m_tisr_1m_2001-2001.nc
       tisr(time_counter=24, lat=8, lon=16) float32
       units: J m-2 (from awiesm3.units:XIOS); the rule expects 'J m-2'
-      time_counter: 2000-01-16 .. 2001-12-16, mon, gregorian
+      time_counter: 2000-01-16 .. 2001-12-16, mon (from time_counter_bounds), gregorian
     tsr
       ...
   run        ok
@@ -175,6 +175,11 @@ rule rsut -> atmos.rsut.tavg-u-hxy-u.mon.glb
       ...
   not checked: the written file (diagnose writes nothing)
 ```
+
+For a script or an agent, `diagnose --json` prints the same report as one JSON document: each
+stage with its findings (check, subject, message, step) and notes, what each input looks like,
+the steps that ran and the chunk hints. A wrong run file or rule name comes back as JSON too,
+with its problems listed. The exit status is the same: 1 if any rule fails.
 
 Four stages:
 
