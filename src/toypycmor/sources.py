@@ -22,8 +22,12 @@ Not a step: it sits before the steps, like ``write`` sits after them.
   calendar period, the same for all, and hold its time value; input coarser than the output
   is refused by name. Without bounds it comes from the spacing of the time steps; a gap never
   makes it coarser, so monthly input with every other month missing is refused, not read as
-  two-monthly. The bounds are read for this check only and dropped after it. Outputs with
-  other frequencies (dec, subhr) aren't gap-checked.
+  two-monthly. Outputs with other frequencies (dec, subhr) aren't gap-checked.
+- With time bounds, each time value is then moved to the middle of its cell, and the bounds
+  are dropped. The steps that set the output's bounds read the period from the time value; a
+  value stamped at the end of its cell (a January mean at 1 February) would otherwise be
+  written as the next period. XIOS stamps the middle, so its values don't move; how many did
+  is recorded (``time_moved``) and shown by ``diagnose``.
 """
 
 import importlib
@@ -335,7 +339,30 @@ def open_input(
     """
     ds = _open(Path(directory), spec, years, units or {}, units_source, period)
     _check_gaps(ds, spec.name, years, period)
+    ds = _to_cell_middles(ds)
     return ds.drop_vars([v for v in ds.data_vars if v != spec.variable])
+
+
+def _to_cell_middles(ds: xr.Dataset) -> xr.Dataset:
+    """Each time value at the middle of its bounds cell, so its period can't be misread."""
+    time = _time_dim(ds)
+    bounds = ds[time].attrs.get("bounds") if time is not None else None
+    if time is None or bounds not in ds.variables:
+        return ds
+    values = ds[time].values
+    middles = midpoints(ds[bounds].values)
+    moved = int(np.count_nonzero(values != middles))
+    if moved == 0:
+        return ds
+    # Copies of the time values (XIOS's time_centered) move with them, so they still agree.
+    copies = [
+        name
+        for name, c in ds.coords.items()
+        if name != time and c.dims == (time,) and np.array_equal(c.values, values)
+    ]
+    out = ds.assign_coords({n: ds[n].copy(data=middles) for n in (time, *copies)})
+    out.encoding = {**ds.encoding, "time_moved": moved}
+    return out
 
 
 def _describe(values: np.ndarray) -> str:

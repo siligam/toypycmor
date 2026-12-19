@@ -223,6 +223,7 @@ def test_inputs_as_data(xios_files):
         "frequency": "mon",
         "frequency_from": "time_counter_bounds",
         "calendar": "gregorian",
+        "moved": 0,
     }
     assert [len(i["files"]) for i in (tisr, tsr)] == [2, 2]
 

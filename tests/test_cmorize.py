@@ -5,9 +5,10 @@ import dataclasses
 import numpy as np
 import pytest
 import xarray as xr
-from conftest import IDENTITY, MODEL, RULES, XIOS_PLEV_HPA, write_run
+from conftest import IDENTITY, MODEL, RULES, XIOS_PLEV_HPA, XiosFiles, write_run
 
 from toypycmor.cmorize import cmorize
+from toypycmor.diagnose import diagnose
 from toypycmor.pipeline import PipelineError
 from toypycmor.rules import RunConfig, load_run
 from toypycmor.run import RunError
@@ -121,3 +122,42 @@ def test_files_without_units_need_the_model_table(xios_files, tmp_path):
         cmorize(rule, config(xios_files, tmp_path))
     run = dataclasses.replace(config(xios_files, tmp_path), units_table="awiesm3.units:XIOS")
     assert cmorize(rule, run).report.ok
+
+
+def _stamp_at_cell_end(paths):
+    """Rewrite XIOS files as a model that stamps each mean at the end of its period would."""
+    for path in paths:
+        with xr.open_dataset(path, decode_times=False) as ds:
+            ds = ds.load()
+        ends = ds["time_counter_bounds"].values[:, 1]
+        for name in ("time_counter", "time_centered"):
+            ds[name] = ds[name].copy(data=ends)
+        ds.to_netcdf(path)
+
+
+@pytest.mark.usefixtures("awiesm3_steps")
+def test_values_stamped_at_the_end_of_their_period_are_not_shifted(xios_files, tmp_path):
+    # A January mean stamped 2000-02-01 with bounds 2000-01..2000-02 is January. The output's
+    # bounds are set from the time value, so without moving it to the middle of its cell the
+    # whole run came out one month late (200002-200201), with every check passing.
+    centred = xios_files("atm_remapped_1m_2t_1m", {"2t": "K"})
+    expected = cmorize(RULES["tas"], config(xios_files, tmp_path / "a"), version="v20261219")
+    _stamp_at_cell_end(centred)
+    written = cmorize(RULES["tas"], config(xios_files, tmp_path / "b"), version="v20261219")
+    assert written.path.name.endswith("_200001-200112.nc")
+    with xr.open_dataset(written.path) as got, xr.open_dataset(expected.path) as want:
+        xr.testing.assert_identical(got["tas"], want["tas"])
+        xr.testing.assert_identical(got["time_bnds"], want["time_bnds"])
+
+
+@pytest.mark.usefixtures("awiesm3_steps")
+def test_diagnose_says_how_many_time_values_moved(xios_files, tmp_path):
+    xios_files("atm_remapped_1m_2t_1m", {"2t": "K"})
+    centred = diagnose(RULES["tas"], config(xios_files, tmp_path)).inputs[0].time
+    assert centred is not None and centred.moved == 0
+    ends = XiosFiles(tmp_path / "ends")
+    ends.directory.mkdir()
+    _stamp_at_cell_end(ends("atm_remapped_1m_2t_1m", {"2t": "K"}))
+    time = diagnose(RULES["tas"], config(ends, tmp_path)).inputs[0].time
+    assert time is not None and time.moved == 24
+    assert str(time).endswith("; 24 value(s) moved to the middle of their bounds")

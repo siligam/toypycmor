@@ -79,6 +79,8 @@ class TimeSummary:
     frequency_from: str | None = None
     """The bounds variable the frequency was read from, ``time steps`` without bounds."""
     calendar: str | None = None
+    moved: int = 0
+    """Time values that sat elsewhere in their bounds cell, moved to its middle."""
 
     def __str__(self) -> str:
         source = ""
@@ -87,7 +89,10 @@ class TimeSummary:
         elif self.frequency_from:
             source = f" (from {self.frequency_from})"
         calendar = f", {self.calendar}" if self.calendar else ""
-        return f"{self.name}: {self.first} .. {self.last}, {self.frequency}{source}{calendar}"
+        line = f"{self.name}: {self.first} .. {self.last}, {self.frequency}{source}{calendar}"
+        if self.moved:
+            line += f"; {self.moved} value(s) moved to the middle of their bounds"
+        return line
 
 
 @dataclass(frozen=True)
@@ -204,6 +209,7 @@ def _summary(spec: Input, ds: xr.Dataset, output: str) -> InputSummary:
             frequency or input_frequency(values, output) or "irregular",
             ds.encoding.get("input_frequency_from") if frequency else None,
             ds[name].encoding.get("calendar") or None,
+            ds.encoding.get("time_moved", 0),
         )
     return InputSummary(
         spec.name,

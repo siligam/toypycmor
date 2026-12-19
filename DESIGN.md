@@ -344,6 +344,11 @@ into the CF `history` attribute when the file is written.
   the common part. Gaps and duplicates are named as ranges before any step runs (`missing 2000-03..2000-05,
   2001-11`), stepping through the data's own calendar, for daily, monthly and yearly input. The model's global
   attributes are dropped; variable attributes (units) are kept. (`xr.merge(combine_attrs="drop")` drops both.)
+  With time bounds, each time value is moved to the middle of its cell before any step runs (copies such as XIOS's
+  `time_centered` move with it), and the bounds are then dropped. The output's bounds are rebuilt from the time
+  value, so a mean stamped at the end of its period (January at 1 February) would otherwise be written one period
+  late, with every check passing. `diagnose` says how many values moved; XIOS stamps the middle, so none do. Input
+  without bounds is still read by its time values: a value exactly on a period boundary can't be told apart.
 - **Run file:** `model: accumulation_period` (and optionally `finished_config`), `input: directory, years, units` (the model's units table) and `output: root, time_units`, paths relative to the run file.
   `input.years` are required, or taken from the run's esm-tools `finished_config` (`general.initial_date` up to
   `final_date`); with neither, the run file is refused. The gap check covers exactly those years, so a missing
