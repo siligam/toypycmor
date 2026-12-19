@@ -73,7 +73,8 @@ select: [tas, rsut, ta]          # the rules to run when none are named
 output: the time step times the output frequency (3600 s every step for LR, 6 hours for HR). The
 data can't show it, so the run file says it once. If you also give `finished_config`, the path
 to the run's esm-tools `finished_config.yaml`, `diagnose` and `cmorize` compare the period with
-`oifs.time_step * oifs.output_step_freq` from that file and warn if they differ. The run file's
+`oifs.time_step * oifs.output_step_freq` from that file and warn if they differ; it also gives
+the run's years when the run file leaves `input.years` out. The run file's
 value is still the one used.
 
 A run file may also hold the rule set itself (`grid`, `input_pattern`, `fragments` and `rules`
@@ -145,7 +146,8 @@ the file's `history`, steps from a fragment carry its name (`5 set_time_bounds (
 `module:function`. Model code is an installed Python package: `examples/awiesm3` has its own
 `pyproject.toml` and is part of this repo's uv workspace, so `uv sync` installs it. Another model's
 steps go in a package of their own, installed with `uv pip install -e path/to/it`; nothing depends
-on where the run file is, and Dask workers on a cluster import them as any package.
+on where the run file is, and Dask workers on a cluster import them as any package, provided it
+is installed in the workers' environment too.
 
 **YAML, strictly.** A value is text unless it is plainly a number or `true`/`false`: `no`, `off`,
 `1:30` and `2000-01-01` stay text, and a repeated key is an error. Units that look like numbers
@@ -213,7 +215,8 @@ Four stages:
   back to the input chunks it needs. `write` stores whole time steps, at least 4 MiB a chunk;
   this example is smaller than that, so it is one chunk and needs all four input files, which is
   no warning at this size. It gives no peak number (DESIGN.md says why),
-  but warns for the patterns that run out of memory. Daily input for a monthly variable is chunked by month, not by
+  but warns for four known patterns that run out of memory (all input at once, fan-out, a computed
+  output, very large chunks). Daily input for a monthly variable is chunked by month, not by
   file, so each monthly output reads only its own month; with one chunk per year, the
   workers of a distributed cluster would each copy whole years.
 
@@ -302,14 +305,15 @@ run). Each file is written to a hidden temporary name, opened again, and checked
 check plus the global attributes against esgvoc. Only then is it renamed into place. An existing
 file is not replaced unless `--overwrite` is given.
 
-In the written `rsut`, the units are `W m-2`, the calendar is the input's `gregorian`, each
+In the written `rsut`, the units are `W m-2`, the calendar is `proleptic_gregorian` (the input
+says `gregorian`; CMIP7 asks for the new name, and for these dates the two are the same), each
 file has its own `tracking_id`, and `history` lists the steps that ran.
 
 ## Writing your own rule
 
 Add an entry to `rules:` and change four things from the closest example: the name, the compound
-name, the input variable, and the steps. For near-surface skin temperature from the OpenIFS
-variable `skt`:
+name, the input variable, and the steps. For surface (skin) temperature `ts` from the
+OpenIFS variable `skt`:
 
 ```yaml
 rules:
@@ -365,8 +369,8 @@ from pycmor's AWI-ESM3 LR rules.
 | `set_scalar_coordinates` | the table's scalar coordinates (height of 2 m for `tas`) |
 | `set_coordinate_attributes`, `set_variable_attributes` | CF attributes from the table |
 
-The last five only describe the data and belong at the end; the fragment `finish` in
-`rules.yaml` lists them.
+The six `set_*` steps (the last four rows) only describe the data and belong at the end; the
+fragment `finish` in `rules.yaml` lists them.
 
 ## From Python
 
@@ -398,7 +402,9 @@ result = run_steps(pipeline, ds)  # lazy; checks after every step
 print(result)  # the step record
 ds.cmor.check(contract, scope="output")  # the raw input: most checks fail
 result.dataset.cmor.check(contract, scope="output").ok  # True
-write(result.dataset, contract, run.output_root, steps=[r.label for r in result.record])
+write(  # overwrite: cmorize above wrote the same file
+    result.dataset, contract, run.output_root, steps=[r.label for r in result.record], overwrite=True
+)
 ```
 
 ## Writing a model step

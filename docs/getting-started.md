@@ -11,8 +11,8 @@ You describe the output you want with a CMIP7 *compound name*, such as
 `atmos.ts.tavg-u-hxy-u.mon.glb`. From it toypycmor builds a contract: units, dimensions,
 attributes and file name, all from the CMIP7 tables and vocabularies. You then list *steps*
 that turn the model output into that. Each step declares which checks it makes true, so
-toypycmor can say before running anything what the list still lacks, and, while running,
-which step broke what.
+toypycmor can check the input against everything no step provides, before any step runs, and
+say what the list still lacks; while running, it says which step broke what.
 
 toypycmor is a prototype for trying ideas; for production CMORization use
 [pycmor](https://github.com/esm-tools/pycmor).
@@ -112,7 +112,8 @@ rule ts -> atmos.ts.tavg-u-hxy-u.mon.glb
 
 Read it from the top:
 
-- **vocabulary ok**: the compound name, grid and identity are valid CMIP7.
+- **vocabulary ok**: the compound name, the identity and the grid *label* are valid CMIP7 terms.
+  Whether the data really is on that grid is not checked here; the official checker does that.
 - **inputs ok**: the `skt` files were found through the rule set's file name template, and
   this is what they hold: 24 months on an 8 x 16 grid, in K as the rule expects.
 - **run failed**: the input checked against everything the output must be. Each `[input]`

@@ -114,8 +114,8 @@ class InputSpec(Mapping[str, Input]):
 class Grid:
     """The output grid. Only ``regular`` (1-D latitude and longitude) for now.
 
-    ``auxiliary`` names files a step may need (mesh, weights, areacella); they are opened at
-    the edge and handed to steps, never opened by a step.
+    ``auxiliary`` keeps a place for files a step would need (mesh, weights, areacella), to be
+    opened at the edge and handed to steps. Not used yet: nothing reads it.
     """
 
     label: str

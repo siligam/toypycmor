@@ -15,9 +15,10 @@ warnings that follow from them:
 There is deliberately no peak number. Measured on Levante (2026-12-14, 4 nodes, 1 to 16 threads
 per worker), one running task took 2.3 times its input chunk, but memory grew far slower than
 threads, because Dask hands a worker only about as many input reads as it has threads and the
-reads queue. A bound counted as Cubed counts a task (4 times the input chunk per thread) was
-never too low but 1.7 to 10 times too high, and warned about a 2 GiB worker limit the run fitted
-in easily. How many reads run at once is up to the scheduler and the file locks, not the graph.
+reads queue. A bound counted as Cubed counts a task (4 times the input chunks per running task,
+plus the worker itself) was never too low but 1.7 to 10 times too high, and warned about a 2 GiB
+worker limit the run fitted in easily. How many reads run at once is up to the scheduler and the
+file locks, not the graph.
 """
 
 from collections import Counter

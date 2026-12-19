@@ -5,7 +5,7 @@
 2. The file goes to a hidden temporary name in the target directory.
 3. It is reopened from disk, and the output and file checks run on what was actually written
    (xarray moves attributes into ``.encoding`` on the way, so this is a real test). The values
-   are summarized from the file, one time step at a time: minimum, maximum, mean and missing.
+   are summarized from the file, one on-disk chunk at a time: minimum, maximum, mean and missing.
    An infinite value (also what a value too large for the output type becomes), a time step
    without one valid value, or nothing but missing values fails.
 4. Only then is it renamed to its final name. A failed check removes the temporary file.
@@ -13,9 +13,9 @@
 Each file gets its own ``tracking_id``. Time and its bounds are written as float64 in
 ``time_units`` with the data's own calendar (``gregorian`` and ``standard`` as
 ``proleptic_gregorian`` when the dates allow, as CMIP7 asks); coordinates and bounds get no
-``_FillValue`` or ``missing_value``.
-The output variable is compressed as CMOR does: deflate level 1 with shuffle, one on-disk chunk per
-time step. How the input
+``_FillValue`` or ``missing_value`` and are stored as double.
+The output variable is compressed as CMOR does (deflate level 1 with shuffle), in on-disk chunks of
+whole time steps: at least 4 MiB and at most 64 per file, one for a small file. How the input
 files were stored (compression filters such as XIOS's blosc_zstd, on-disk chunks, the source
 path) is dropped from every variable: it describes the input, and netCDF refuses some of it.
 """
@@ -183,7 +183,7 @@ def as_written(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
 
 
 def _values(ds: xr.Dataset, name: str, time: str) -> Values:
-    """Summarize ``ds[name]`` (lazy, one time step per chunk) in one pass."""
+    """Summarize ``ds[name]`` (lazy, one on-disk chunk per Dask chunk) in one pass."""
     da = ds[name]
     finite = xr.apply_ufunc(np.isfinite, da, dask="allowed")
     values = da.where(finite).astype("float64")

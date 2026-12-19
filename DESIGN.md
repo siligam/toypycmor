@@ -19,8 +19,9 @@ Terms used below:
 | LR / HR | AWI-ESM3's low and high resolution setups; they differ in time step and so in accumulation period |
 | check | a cheap named test of a dataset against the contract (`units_correct`); steps declare which they need and make true |
 
-It is driven by four real cases from the AWI-ESM3 LR rules (pycmor branch `feat/cmip7-awiesm3-veg-hr`,
-`awi-esm3-lr-variables/core_atm/`):
+It is driven by four cases, three of them from the AWI-ESM3 LR rules (pycmor branch `feat/cmip7-awiesm3-veg-hr`,
+`awi-esm3-lr-variables/core_atm/`) and one synthetic. The tests run them on synthetic XIOS-like files; `tas`, `rsut`
+and `ta` were also run on real AWI-ESM3 LR piControl output (1850) on Levante:
 
 | Case | What it tests |
 |------|---------------|
@@ -44,9 +45,10 @@ needs from the data or what it guarantees afterwards. So:
 ## The idea in one paragraph
 
 A **contract** says what the output must look like, as a set of cheap named checks. **Steps** declare which checks
-they need, which they make true, and which they break. The user writes the pipeline. The framework checks it when
-the rule is loaded, before any data is read, then checks the real data before and after every step, and checks the
-written file again. Reading and writing live at the edges.
+they need, which they make true, and which they break. The user writes the pipeline. The framework checks it against the
+steps' declarations before the input files are opened, then checks the real data before and after every step, and
+checks the written file again. Most mistakes are caught by the checks on the data, not by the declarations (see
+"Validation" for the numbers). Reading and writing live at the edges.
 
 ## Rules
 
@@ -122,7 +124,7 @@ Built by `build_contract(rule, run)` from five small frozen parts:
 | `VariableSpec` | compound name + vendored cmip7-cmor-tables | out_name, branded name, units, standard_name, cell_methods, dimensions, coordinate values, frequency, region, realm |
 | `OutputIdentity` | run file, checked with esgvoc | activity, source, experiment, variant, institution, license, ... |
 | `InputSpec` | the rule | named inputs: variable, file pattern, expected units |
-| `Grid` | the rule | grid type (`regular` for now), coordinate names, grid label, auxiliary files |
+| `Grid` | the rule | grid label, grid type (`regular` for now), description; an `auxiliary` field that nothing uses yet |
 | `Processing` | rule or defaults | output dtype, tolerances |
 
 **Compound name.** `realm.root.branding.frequency.region`, with dots: `atmos.tas.tavg-h2m-hxy-u.mon.glb`. Case
@@ -133,7 +135,7 @@ table. Frequency and region come from the name; everything else from the tables.
 **Tables.** The CMIP7 CMOR tables from WCRP-CMIP/cmip7-cmor-tables, tag `DR-1.2.2.6-v1.0.1`, are vendored
 (`CMIP7_<realm>.json`, `CMIP7_coordinate.json`). They are keyed by branded name and give the coordinate details the
 data request doesn't (height2m = 2 m, the plev19 values). AWI production uses the same tables. The CMIP7 data
-request API is only needed later, to check that a compound name is actually requested.
+request API is not used: whether an experiment actually requests a variable is not checked.
 
 **Controlled vocabularies, file names and directories** come from esgvoc 7.4.0 with the database pinned
 (`cmip7` 2.5.11, installed with `esgvoc use cmip7@2.5.11 universe@3.4.12`, under `ESGVOC_HOME` if set). Only
@@ -144,8 +146,8 @@ directory, and esgvoc's global-attribute validator. Nothing hand-written for CVs
 
 `cv.check_contract` checks a contract before any data is read: every identity term (by the name used in files,
 `piControl`, with a hint when only the case differs), the experiment belonging to the activity, the grid label and that
-its region matches the compound name's, and that the compound name is actually requested (the branded variable lists
-its compound names).
+its region matches the compound name's, and that the compound name is one of its branded variable's CMIP7 compound
+names (a valid name, not necessarily one an experiment requests).
 
 The eight parent and branch attributes are optional in esgvoc's specs because they apply only when the experiment has
 a parent, and its validator doesn't ask for them; cc-plugin-wcrp does, at high severity. The run file names the
@@ -193,9 +195,11 @@ CheckResult(name, status, subject, message)  # status: pass | fail | na
   from the tables (`must_have_bounds`, `stored_direction`, `valid_min`/`valid_max`, scalar values, requested
   levels). Several are ported from cc-plugin-wcrp. Global attributes come with esgvoc.
 - **The official checker is the referee.** `tests/test_official_checker.py` runs cc-plugin-wcrp's `wcrp_cmip7`
-  suite on the example outputs. Every mandatory finding and warning must be listed in its `KNOWN`, with the reason
-  it isn't fixed yet; a new one fails the tests, and so does an entry no output triggers any more. The project's own
-  checks say a file agrees with its contract; this says whether CMIP7 would take it.
+  suite on the outputs of three example rules (`tas`, `rsut`, `ta`) from synthetic input. Every mandatory finding and
+  warning must be listed in its `KNOWN`, with the reason it isn't fixed yet; a new one fails the tests, and so does
+  an entry no output triggers any more. One is listed: the synthetic 8 x 16 grid is not `g271`'s 192 x 400. The
+  same three rules on real AWI-ESM3 output on Levante (2026-12-19, by hand, not in CI) had no findings. The project's
+  own checks say a file agrees with its contract; the checker is the closer answer to whether CMIP7 would take it.
 - **Units compare by meaning** (`K` = `kelvin`) for inputs. Output units must also be spelled as the table spells
   them; the message says when they only differ in spelling. A missing variable is `fail` or `na`, never a pass.
 - **Cost rule:** a check reads metadata and small coordinate or bounds arrays, never the data variable. A test runs
@@ -234,23 +238,23 @@ def linear_combination(ds, contract, params): ...
 ```
 
 - A step is a plain function. It gets the dataset, the read-only contract and, if it has any, its parameters as a
-  frozen dataclass built from the rule. It returns a dataset and passes nothing else on. Auxiliary resources join
-  the call when the first step needs them.
+  frozen dataclass built from the rule. It returns a dataset and passes nothing else on.
 - Steps never edit `.attrs` or `.encoding` in place: xarray shares those dicts between shallow copies, so an
   in-place edit would change the step's input too. A test runs every case and compares the input before and after.
 - **`requires` / `provides` / `invalidates`**: names of checks. A time mean invalidates the time bounds; a regrid
   invalidates the spatial bounds. Steps break checks on purpose, so they say so.
-- **`kind`**: `metadata` steps must not change the data variable; `data` steps may, and must stay lazy;
+- **`kind`**: `metadata` steps must not change the data variable; `data` steps may, and should stay lazy (not enforced
+  by the run; a test checks the four cases stay lazy, and `diagnose` warns when the output was computed);
   `describe` steps must not change it either, and describe the final result (bounds, coordinates, attributes from
   the table). The built-in `set_*` steps are `describe` steps. A step that runs after one can undo what it set, so
   `validate()` gives *advice* for it (move it before the first describe step) without refusing the list.
 - Two steps may provide the same check. The user picks one in the list.
-- Steps never open files and never import Dask or Prefect. Auxiliary files (mesh, weights, areacella) are opened at
-  the edge and handed in through the context.
+- Steps never open files and never import Dask or Prefect. Not built yet: `Grid.auxiliary` keeps a place for files a
+  step would need (mesh, weights, areacella), to be opened at the edge and handed in; nothing reads it today.
 - Model steps live in ordinary modules and are named `module:function` in the rule (`awiesm3.steps:xios_time` in
   `examples/awiesm3/`). They use the same `@step` decorator; there is no registry to add them to. Model code is an
-  installed package (`examples/awiesm3` has its own `pyproject.toml` and is a uv workspace member): the run file
-  first put its own directory on `sys.path`, so a run file kept elsewhere (Levante) couldn't find steps the rule set
+  installed package (`examples/awiesm3` has its own `pyproject.toml` and is a uv workspace member). Earlier, the
+  command put the run file's directory on `sys.path`, so a run file kept elsewhere (Levante) couldn't find steps the rule set
   names, and Dask workers on a cluster never see a path change made in the main process.
 - **Units are derived, never declared.** Each step's result units follow from its input's: `linear_combination`
   adds terms in the first term's units (others converted; terms that measure different things are refused), and
@@ -278,7 +282,7 @@ def linear_combination(ds, contract, params): ...
 
 ## Validation, before any data is read
 
-When a rule is loaded:
+`validate()` runs in `cmorize` and `diagnose`, before the input files are opened (loading a rule only parses it):
 
 1. every step exists and its parameters match its schema;
 2. the list must end with every applicable output check holding. A check is not applicable when the contract alone
@@ -303,6 +307,13 @@ Every problem is reported at once, by step and check:
 
 The validated pipeline lists what it assumes of the input, so a forgotten step shows up as an assumption
 (`variable_attrs_correct` assumed of raw XIOS output) before it shows up as a failed run.
+
+What this catches by itself is limited: a step is refused here only when a later step `requires` what it provides.
+Otherwise what it provides becomes an assumption, and the run tests that against the opened input before the first
+step. Removing each step of the four example rules in turn (`tests/test_step_removal.py`, synthetic input): 4 of 37
+removals were refused by validation, 29 of 37 by the assumption checks on the opened input, 1 of 37 at a later step,
+and 3 of 37 wrote the same file because the step did nothing for that rule. None wrote a different file. So the
+declarations name the step to add, but the checks on the data do most of the catching.
 
 `diagnose()` goes further and opens the inputs: which input checks fail, and a dry run of the list (metadata and describe steps
 really run, data steps only build the graph) to show where the real data differs from the declarations. The dry
@@ -334,8 +345,11 @@ then nothing is copied and each worker held under 0.8 GiB.
 
 Order and correctness: `validate()` accepts any list in which each step's `requires` hold, so a step that needs
 something it doesn't declare lets a wrong order through, and the run writes a different file without failing.
-`tests/test_order.py` runs a sample of the orders `validate()` accepts for each example rule and requires each to
-stop or give the same file. It found four missing declarations; when it fails, fix the declarations.
+`tests/test_order.py` runs a fixed, seeded sample of 40 of the orders `validate()` accepts for each example rule
+(out of 2,106 to 44,550) on synthetic input, and requires each to stop or give an identical dataset in memory; no
+file is written, so differences that only show in encoding are not seen. It can only find the missing declarations
+those orders expose, and the declarations are written by hand. When it was added it found four; when it fails, fix
+the declarations.
 
 ## Running
 
@@ -362,9 +376,9 @@ into the CF `history` attribute when the file is written.
 - **Input:** `open_inputs(contract, directory, years=...)`. Each named input's `pattern` (a regular expression on the
   file name) selects its files; they are opened with Dask, one chunk per file, keeping only the input's variable.
   Input finer than the output (daily for a monthly mean) gets one chunk per output period instead, cut before Dask
-  reads, so each output chunk depends on its own input chunks only. Dates are numpy datetime64 when every file's
-  fit (1678 to 2262-04-11) and cftime for all files otherwise: a run crossing 2262 had datetime64 and cftime files
-  that could not be combined.
+  reads, so each output chunk depends on its own input chunks only. Dates are numpy datetime64 when xarray can decode
+  every file's that way, and cftime for all files otherwise (dates from 2262-04-12 on, standard-calendar dates
+  before 1582, other calendars): a run crossing 2262 had datetime64 and cftime files that could not be combined.
   Named inputs are merged with `join="exact"`: inputs that don't line up (one a year short) are refused, never cut to
   the common part. Gaps and duplicates are named as ranges before any step runs (`missing 2000-03..2000-05,
   2001-11`), stepping through the data's own calendar, for daily, monthly and yearly input. The model's global
@@ -390,7 +404,7 @@ into the CF `history` attribute when the file is written.
   (no institution in CMIP7 file names). The file is written to a hidden temporary name, reopened from disk, checked
   with the output checks and the *file* checks (`global_attributes_valid` through esgvoc, `global_attributes_match`
   against the contract: valid terms can still be the wrong ones), and only then renamed. The values are read back
-  from it one time step at a time and summarized (range, mean, missing); an infinite value (also what a value too
+  from it one on-disk chunk at a time and summarized (range, mean, missing); an infinite value (also what a value too
   large for float32 becomes), a time step without one valid value, or nothing but missing values fails. The tables
   give no plausible ranges, so the range is shown, not judged. The summary reads the output file, not the input
   again: the graph `to_netcdf` returns is already fused, so reductions computed with it would read the input twice.
@@ -414,7 +428,7 @@ into the CF `history` attribute when the file is written.
   step, which netCDF refuses to write back) is dropped from every variable.
 
 Possible later, when the core is settled: all-or-nothing output per rule with a manifest, a run
-record that can re-run a rule, a runner for many rules, model plugins as installed packages.
+record that can re-run a rule, a runner for many rules, discovery of installed model packages (entry points).
 
 ## Layout
 
@@ -442,7 +456,8 @@ src/toypycmor/
 tests/           one file per module or topic (test_steps, test_order, test_input_checks, ...); conftest.py builds
                  the acceptance contracts and matching datasets
 examples/awiesm3/        run file and rule set (YAML), the model step and units modules, tutorial notebook
-examples/pycmor-core-atm/  pycmor's 30 core_atm rules converted and run on synthetic data
+examples/pycmor-core-atm/  pycmor's 30 core_atm rules converted by a script; 29 run on random data and match
+                           pycmor's formulas (pycmor itself is not run; not part of the tests)
 docs/            tutorial; reference of file keys, checks and steps (generated)
 ```
 
@@ -459,7 +474,8 @@ Dependencies point one way: `data` ← `contract` ← `checks` ← `steps` ← `
 - Running independent steps in parallel and merging the results. Dask already makes the data work parallel.
 - More coverage (FESOM, unstructured grids, hybrid levels). That's pycmor's job; the `Grid` part leaves room.
 - CMIP6 tables and DRS. CMIP7 first.
-- Porting pycmor's domain code. Where needed, call pycmor or compare against it in a test.
+- Porting pycmor's domain code. Nothing here calls pycmor; the core_atm comparison checks against pycmor's
+  formulas, by hand-run script.
 - Prefect.
 
 ## What was left out on purpose
@@ -491,6 +507,6 @@ file names; one `tracking_id` shared by all yearly files of a rule; the input ca
 | What | Version |
 |------|---------|
 | cmip7-cmor-tables (vendored) | `DR-1.2.2.6-v1.0.1` |
-| esgvoc | 7.4.0, database `cmip7.2.5.11` |
+| esgvoc | 7.4.0, databases cmip7 2.5.11 and universe 3.4.12 |
 | CMIP7 data request (later) | `CMIP7-data-request-api` 1.6.1, content v1.2.2.6 |
 | Tooling | uv, ruff, ty 1.5 (no mypy), pytest |

@@ -13,7 +13,7 @@ Paths below are under `src/toypycmor/` unless they start with `tests/`, `docs/` 
 | Task | Code | Tests, and what else changes with it |
 |------|------|--------------------------------------|
 | Add or change a built-in step | `steps/builtin.py` (function, params dataclass, the `BUILTIN` tuple) | `tests/test_steps.py`, `tests/test_order.py`; regenerate `docs/reference.md` |
-| Add or change a check | `checks/output.py`, `checks/inputs.py` or `checks/file.py`; find variables with `checks/roles.py` | `tests/test_output_checks.py`, `tests/test_input_checks.py`, `tests/test_checks_on_files.py`, `tests/test_check_cost.py`; regenerate `docs/reference.md`; the count of checks in `docs/tutorial.md` and the notebook |
+| Add or change a check | `checks/output.py`, `checks/inputs.py` or `checks/file.py`; find variables with `checks/roles.py` | `tests/test_output_checks.py`, `tests/test_input_checks.py`, `tests/test_checks_on_files.py`, `tests/test_check_cost.py`; regenerate `docs/reference.md` |
 | Add a model step (AWI-ESM3) | `examples/awiesm3/awiesm3/steps.py`, named `awiesm3.steps:<function>` in a rule | `tests/test_steps.py`, `tests/test_cmorize.py` |
 | Add or change a run file or rule set key | `rules/model.py` (the dataclasses), `rules/load.py` (the loader; its docstring shows the format), `schema.py` (types) | `tests/test_rules.py`, `tests/test_schema.py`; regenerate `docs/reference.md`; `docs/tutorial.md`, `examples/awiesm3/*.yaml` |
 | Fragments (`use: name`) | `rules/load.py` | `tests/test_fragments.py` |
@@ -35,7 +35,7 @@ Paths below are under `src/toypycmor/` unless they start with `tests/`, `docs/` 
 ```sh
 uv sync
 uv run esgvoc use cmip7@2.5.11 universe@3.4.12  # once per machine: the pinned vocabulary databases
-uv run pytest                                  # everything, a few seconds
+uv run pytest                                  # everything, about 15 seconds
 uv run pytest tests/test_steps.py -k deaccumulate
 uv run pre-commit run --all-files              # ruff check, ruff format --check, ty (notebook included)
 cd examples/awiesm3 && uv run python make_demo_input.py && uv run toypycmor diagnose --json run.yaml rsut
@@ -55,7 +55,8 @@ CI (`.github/workflows/ci.yml`) runs the same checks and the tests. Run `uv run 
   `uv run python -m toypycmor.reference > docs/reference.md` (`tests/test_reference.py` fails until you do).
   NEVER edit docs/reference.md by hand.
 - NEVER put model code on `sys.path` (not in the CLI, not in tests): a model's steps are an installed package,
-  like `examples/awiesm3` (a uv workspace member, installed by `uv sync`).
+  like `examples/awiesm3` (a uv workspace member, installed by `uv sync`). The one exception: the tutorial notebook
+  puts its own folder on the path for `notebook_helpers`, which also holds the (installed anyway) `awiesm3`.
 - NEVER add automatic step ordering or run steps in parallel. The step list is the one the user wrote (DESIGN.md,
   "Not in scope"); advice and suggested moves are fine.
 - When `tests/test_order.py` fails, a step's declarations are missing something: fix the declarations, never the
@@ -66,7 +67,8 @@ CI (`.github/workflows/ci.yml`) runs the same checks and the tests. Run `uv run 
 - NEVER port domain code from pycmor. Call it, or compare against it in a test.
 - NEVER edit the vendored tables in `src/toypycmor/data/`; they are checksummed. A new tag means new checksums in
   `tests/test_vendored_tables.py` and an update of `data/README.md`.
-- Versions are pinned in DESIGN.md ("Pinned versions"). toypycmor refuses to write with another esgvoc database.
+- Versions are pinned in DESIGN.md ("Pinned versions"). toypycmor refuses to write with another cmip7 database
+  version (the universe version is only checked by a test).
 
 ## Tests
 
