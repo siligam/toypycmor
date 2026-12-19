@@ -42,7 +42,7 @@ def test_from_files_to_cmip7(name, xios_files, tmp_path):
     for stem, variables, kw in FILES[name]:
         xios_files(stem, variables, **kw)
     rule = RULES[name]
-    written = cmorize(rule, config(xios_files, tmp_path), version="v20261214")
+    (written,) = cmorize(rule, config(xios_files, tmp_path), version="v20261214")
     assert written.report.ok
     assert written.path.name.endswith("_200001-200112.nc")
     with xr.open_dataset(written.path) as ds:
@@ -60,7 +60,7 @@ def test_from_files_to_cmip7(name, xios_files, tmp_path):
 def test_years_from_the_run_file(xios_files, tmp_path):
     xios_files("atm_remapped_1m_2t", {"2t": "K"}, years=range(2000, 2003))
     rule = RULES["tas"]
-    written = cmorize(rule, config(xios_files, tmp_path, years=(2001, 2002)))
+    (written,) = cmorize(rule, config(xios_files, tmp_path, years=(2001, 2002)))
     assert written.path.name.endswith("_200101-200212.nc")
 
 
@@ -122,7 +122,7 @@ def test_files_without_units_need_the_model_table(xios_files, tmp_path):
     with pytest.raises(RunError, match="has no units attribute"):
         cmorize(rule, config(xios_files, tmp_path))
     run = dataclasses.replace(config(xios_files, tmp_path), units_table="awiesm3.units:XIOS")
-    assert cmorize(rule, run).report.ok
+    assert cmorize(rule, run)[0].report.ok
 
 
 def _stamp_at_cell_end(paths):
@@ -141,9 +141,9 @@ def test_values_stamped_at_the_end_of_their_period_are_not_shifted(xios_files, t
     # bounds are set from the time value, so without moving it to the middle of its cell the
     # whole run came out one month late (200002-200201), with every check passing.
     centred = xios_files("atm_remapped_1m_2t", {"2t": "K"})
-    expected = cmorize(RULES["tas"], config(xios_files, tmp_path / "a"), version="v20261219")
+    (expected,) = cmorize(RULES["tas"], config(xios_files, tmp_path / "a"), version="v20261219")
     _stamp_at_cell_end(centred)
-    written = cmorize(RULES["tas"], config(xios_files, tmp_path / "b"), version="v20261219")
+    (written,) = cmorize(RULES["tas"], config(xios_files, tmp_path / "b"), version="v20261219")
     assert written.path.name.endswith("_200001-200112.nc")
     with xr.open_dataset(written.path) as got, xr.open_dataset(expected.path) as want:
         xr.testing.assert_identical(got["tas"], want["tas"])
@@ -180,12 +180,12 @@ def _stamp_at_cell_end_without_bounds(paths):
 def test_end_stamps_without_bounds_need_the_run_file_and_are_then_not_shifted(xios_files, tmp_path):
     centred = xios_files("atm_remapped_1m_2t", {"2t": "K"})
     run = config(xios_files, tmp_path / "a", years=(2000, 2001))
-    expected = cmorize(RULES["tas"], run, version="v20261219")
+    (expected,) = cmorize(RULES["tas"], run, version="v20261219")
     _stamp_at_cell_end_without_bounds(centred)
     with pytest.raises(InputError, match=r"set input\.time_stamps"):
         cmorize(RULES["tas"], dataclasses.replace(run, output_root=tmp_path / "b"))
     ends = dataclasses.replace(run, output_root=tmp_path / "c", time_stamps="end")
-    written = cmorize(RULES["tas"], ends, version="v20261219")
+    (written,) = cmorize(RULES["tas"], ends, version="v20261219")
     assert written.path.name.endswith("_200001-200112.nc")
     with xr.open_dataset(written.path) as got, xr.open_dataset(expected.path) as want:
         xr.testing.assert_identical(got["tas"], want["tas"])
@@ -215,9 +215,9 @@ def test_a_run_across_2262(xios_files, tmp_path):
     # 2261 fits numpy datetime64 and 2262 doesn't: xarray read one file as datetime64 and the
     # other as cftime, and they couldn't be combined ("mixed types"). Payman's evaluation.
     files = xios_files("atm_remapped_1m_2t", {"2t": "K"}, years=range(2001, 2003))
-    expected = cmorize(RULES["tas"], config(xios_files, tmp_path / "a"), version="v20261219")
+    (expected,) = cmorize(RULES["tas"], config(xios_files, tmp_path / "a"), version="v20261219")
     _move_to_2261(files)
-    written = cmorize(RULES["tas"], config(xios_files, tmp_path / "b"), version="v20261219")
+    (written,) = cmorize(RULES["tas"], config(xios_files, tmp_path / "b"), version="v20261219")
     assert written.path.name.endswith("_226101-226212.nc")
     with netCDF4.Dataset(written.path) as nc:
         assert nc["time"].calendar == "proleptic_gregorian"

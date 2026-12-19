@@ -1,7 +1,9 @@
-"""``toypycmor diagnose|cmorize RUN_FILE [RULE...]``: a run file and the names of rules to run.
+"""``toypycmor diagnose|cmorize|periods RUN_FILE [RULE...]``: a run file and rule names.
 
 Model code (``awiesm3.steps``, ``awiesm3.units``) is an installed package, imported by the names
 the rules use; nothing is added to ``sys.path``.
+``cmorize --years FIRST LAST`` runs only those years of the run (for one task of a job array);
+``periods`` lists the ``rule<TAB>first<TAB>last`` pieces that ``output.years_per_file`` makes.
 Exit status 1 if any rule fails. ``diagnose --json`` prints one JSON document instead of text:
 ``{"format": "toypycmor.diagnose/2", "ok": ..., "rules": [...]}``, each rule as
 ``Diagnosis.as_dict`` gives it, or ``{..., "ok": false, "error": ..., "problems": [...]}`` when the
@@ -11,9 +13,12 @@ run file or the rule names are wrong.
 import argparse
 import json
 import sys
+from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 
-from toypycmor.rules import Rule, RuleError, load_run, pick_rules
+from toypycmor.rules import Rule, RuleError, RunConfig, load_run, pick_rules
+
+DEFAULT_THREADS = 8
 
 
 def _same_output(rules: list[Rule]) -> list[str]:
@@ -32,12 +37,24 @@ def _print_json(report: dict) -> None:
     print(json.dumps({"format": "toypycmor.diagnose/2", **report}, indent=2))
 
 
+def _limit_threads(threads: int | None) -> AbstractContextManager:
+    """Dask threads bound the memory: ``--threads``, else ``DASK_NUM_WORKERS``, else 8."""
+    import dask
+
+    if threads is None:
+        if dask.config.get("num_workers", None) is not None:
+            return nullcontext()
+        threads = DEFAULT_THREADS
+    return dask.config.set(num_workers=threads)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="toypycmor", description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
     for name, text in (
         ("diagnose", "report every stage against the real input; write nothing"),
         ("cmorize", "write checked CMIP7 files"),
+        ("periods", "list the periods (one file each) of every rule, tab separated"),
     ):
         cmd = sub.add_parser(name, help=text)
         cmd.add_argument("run_file")
@@ -51,6 +68,20 @@ def main(argv: list[str] | None = None) -> int:
         if name == "cmorize":
             cmd.add_argument("--overwrite", action="store_true")
             cmd.add_argument("--version", help="dataset version, default vYYYYMMDD of today")
+            cmd.add_argument(
+                "--years",
+                nargs=2,
+                type=int,
+                metavar=("FIRST", "LAST"),
+                help="only these years of the run (inside input.years); still split by "
+                "output.years_per_file",
+            )
+            cmd.add_argument(
+                "--threads",
+                type=int,
+                help=f"Dask threads, which bound the memory (default {DEFAULT_THREADS}; "
+                "the DASK_NUM_WORKERS environment variable is used when this is not given)",
+            )
     args = parser.parse_args(argv)
 
     run_file = Path(args.run_file).resolve()
@@ -77,6 +108,47 @@ def main(argv: list[str] | None = None) -> int:
         _print_json({"ok": ok, "rules": reports})
         return 0 if ok else 1
 
+    if args.command == "periods":
+        from toypycmor.cmorize import file_periods
+
+        try:
+            chosen = file_periods(config)
+            if not chosen:
+                raise RuleError(
+                    f"run file {run_file}",
+                    ["input.years: unknown; set it or model.finished_config"],
+                )
+        except RuleError as err:
+            print(err, file=sys.stderr)
+            return 1
+        for rule in rules:
+            for first, last in chosen:
+                print(f"{rule.name}\t{first}\t{last}")
+        return 0
+
+    years = (args.years[0], args.years[1]) if getattr(args, "years", None) else None
+    if args.command == "cmorize":
+        from toypycmor.cmorize import file_periods
+
+        try:
+            file_periods(config, years)
+        except RuleError as err:
+            print(err, file=sys.stderr)
+            return 1
+        if args.threads is not None and args.threads < 1:
+            print("--threads must be a positive integer", file=sys.stderr)
+            return 1
+    threads = _limit_threads(args.threads) if args.command == "cmorize" else nullcontext()
+    with threads:
+        return _run_rules(args, config, rules, years)
+
+
+def _run_rules(
+    args: argparse.Namespace,
+    config: RunConfig,
+    rules: list[Rule],
+    years: tuple[int, int] | None,
+) -> int:
     failed = 0
     for rule in rules:
         if args.command == "diagnose":
@@ -89,14 +161,18 @@ def main(argv: list[str] | None = None) -> int:
         from toypycmor.cmorize import cmorize
 
         try:
-            written = cmorize(rule, config, version=args.version, overwrite=args.overwrite)
+            files = cmorize(
+                rule, config, version=args.version, overwrite=args.overwrite, years=years
+            )
         except Exception as err:  # report the rule and go on with the next
-            print(f"{rule.name}: FAILED\n{err}\n", file=sys.stderr)
+            notes = "".join(f"\n{n}" for n in getattr(err, "__notes__", ()))
+            print(f"{rule.name}: FAILED\n{err}{notes}\n", file=sys.stderr)
             failed += 1
         else:
-            print(f"{rule.name}: {written.path}")
-            if written.values is not None:
-                print(f"  {written.values}")
+            for written in files:
+                print(f"{rule.name}: {written.path}")
+                if written.values is not None:
+                    print(f"  {written.values}")
     return 1 if failed else 0
 
 

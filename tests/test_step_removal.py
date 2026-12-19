@@ -60,7 +60,7 @@ def _outcome(rule: Rule, run: RunConfig, full: Path) -> str:
         return "input"
     if stages["run"].status == Status.FAILED:
         return "input" if stages["run"].findings[0].step == "input" else "step"
-    written = cmorize(rule, run, version=VERSION).path
+    written = cmorize(rule, run, version=VERSION)[0].path
     with xr.open_dataset(written) as got, xr.open_dataset(full) as want:
         for ds in (got, want):
             for key in PER_FILE:
@@ -79,7 +79,7 @@ def outcomes(tmp_path_factory) -> dict[tuple[str, str], str]:
             inputs(stem, variables, **kw)
 
         rule = RULES[name]
-        full = cmorize(rule, _run(inputs.directory, base / "full"), version=VERSION).path
+        full = cmorize(rule, _run(inputs.directory, base / "full"), version=VERSION)[0].path
         for i, step in enumerate(rule.steps):
             run = _run(inputs.directory, base / str(i))
             found[name, f"{i + 1} {step.name}"] = _outcome(_without(rule, i), run, full)

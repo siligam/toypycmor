@@ -90,7 +90,7 @@ def _write_and_check(tmp_path_factory) -> dict[str, dict[str, list[str]]]:
             output_root=base / "cmor",
         )
         rule = RULES[name]
-        path = cmorize(rule, run, version="v20261219").path
+        path = cmorize(rule, run, version="v20261219")[0].path
         out[name] = findings(path, rule.contract(IDENTITY, MODEL).output_name)
     return out
 
