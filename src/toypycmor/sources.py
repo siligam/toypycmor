@@ -33,6 +33,7 @@ Not a step: it sits before the steps, like ``write`` sits after them.
 import importlib
 import itertools
 import re
+import warnings
 from collections.abc import Mapping
 from datetime import timedelta
 from pathlib import Path
@@ -41,6 +42,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import xarray as xr
+from xarray import SerializationWarning
 
 from toypycmor.checks.roles import is_datetime_like
 from toypycmor.contract import Contract, Input
@@ -132,14 +134,44 @@ def _finer_than(values: np.ndarray, period: str) -> bool:
     return found is not None and found != period
 
 
-def _open_file(path: Path, period: str | None) -> xr.Dataset:
-    """One file, lazy: one Dask chunk, or one per ``period`` if the file is finer than that."""
-    ds = xr.open_dataset(path, decode_times=xr.coders.CFDatetimeCoder(use_cftime=None))
+def _open_file(path: Path, period: str | None, cftime: bool | None = None) -> xr.Dataset:
+    """One file, lazy: one Dask chunk, or one per ``period`` if the file is finer than that.
+
+    Dates as numpy datetime64 where they fit (``cftime=None``), else cftime; ``cftime=True``
+    for cftime throughout.
+    """
+    with warnings.catch_warnings():
+        # Standard-calendar dates outside datetime64's range (2262 and later, before 1582)
+        # come back as cftime with a warning; _open_files then reopens all files that way.
+        warnings.filterwarnings(
+            "ignore", "Unable to decode time axis into full numpy.datetime64", SerializationWarning
+        )
+        ds = xr.open_dataset(path, decode_times=xr.coders.CFDatetimeCoder(use_cftime=cftime))
     time = _time_dim(ds)
     chunks: dict[str, tuple[int, ...]] = {}
     if period is not None and time is not None and _finer_than(ds[time].values, period):
         chunks[time] = period_chunks(ds[time].values, period)
     return ds.chunk(chunks)
+
+
+def _open_files(files: list[Path], period: str | None) -> list[xr.Dataset]:
+    """Every file, with its dates all of one kind: datetime64 if they all fit, else cftime.
+
+    A run crossing 2262 has files on both sides; datetime64 for the early ones and cftime for
+    the late ones can't be combined ("mixed types").
+    """
+    opened = [_open_file(f, period) for f in files]
+    kinds = {_date_kind(ds) for ds in opened} - {None}
+    if len(kinds) > 1:
+        for ds in opened:
+            ds.close()
+        opened = [_open_file(f, period, cftime=True) for f in files]
+    return opened
+
+
+def _date_kind(ds: xr.Dataset) -> str | None:
+    time = _time_dim(ds)
+    return None if time is None else ds[time].values.dtype.kind
 
 
 def _open(
@@ -152,7 +184,7 @@ def _open(
     time_stamps: str | None = None,
 ) -> xr.Dataset:
     files = find_files(directory, spec)
-    opened = [_open_file(f, period) for f in files]
+    opened = _open_files(files, period)
     ds = xr.combine_by_coords(
         opened,
         data_vars="minimal",

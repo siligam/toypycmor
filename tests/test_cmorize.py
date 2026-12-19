@@ -2,6 +2,8 @@
 
 import dataclasses
 
+import cftime
+import netCDF4
 import numpy as np
 import pytest
 import xarray as xr
@@ -193,3 +195,43 @@ def test_end_stamps_without_bounds_need_the_run_file_and_are_then_not_shifted(xi
     with xr.open_dataset(written.path) as got, xr.open_dataset(expected.path) as want:
         xr.testing.assert_identical(got["tas"], want["tas"])
         xr.testing.assert_identical(got["time_bnds"], want["time_bnds"])
+
+
+def _move_to_2261(paths):
+    """Rewrite 2001-2002 XIOS files as 2261-2262: both non-leap pairs, so every month keeps its
+    length, and the second year is past numpy datetime64's last date (2262-04-11)."""
+    moved = []
+    for path in paths:
+        with xr.open_dataset(path, decode_times=False) as ds:
+            ds = ds.load()
+        for var in ds.variables.values():
+            units = var.attrs.get("units", "")
+            if units.startswith("seconds since 2001"):
+                var.attrs["units"] = units.replace("since 2001", "since 2261")
+        year = int(path.name[-7:-3]) + 260
+        target = path.with_name(f"{path.name[:-12]}{year}-{year}.nc")
+        ds.to_netcdf(target)
+        path.unlink()
+        moved.append(target)
+    return moved
+
+
+@pytest.mark.usefixtures("awiesm3_steps")
+def test_a_run_across_2262(xios_files, tmp_path):
+    # 2261 fits numpy datetime64 and 2262 doesn't: xarray read one file as datetime64 and the
+    # other as cftime, and they couldn't be combined ("mixed types"). Payman's evaluation.
+    files = xios_files("atm_remapped_1m_2t_1m", {"2t": "K"}, years=range(2001, 2003))
+    expected = cmorize(RULES["tas"], config(xios_files, tmp_path / "a"), version="v20261219")
+    _move_to_2261(files)
+    written = cmorize(RULES["tas"], config(xios_files, tmp_path / "b"), version="v20261219")
+    assert written.path.name.endswith("_226101-226212.nc")
+    with netCDF4.Dataset(written.path) as nc:
+        assert nc["time"].calendar == "proleptic_gregorian"
+    as_cftime = xr.coders.CFDatetimeCoder(use_cftime=True)
+    with (
+        xr.open_dataset(written.path, decode_times=as_cftime) as got,
+        xr.open_dataset(expected.path) as want,
+    ):
+        np.testing.assert_array_equal(got["tas"].values, want["tas"].values)
+        shift = got["time_bnds"].values[0, 0] - cftime.DatetimeProlepticGregorian(2261, 1, 1)
+        assert shift.total_seconds() == 0

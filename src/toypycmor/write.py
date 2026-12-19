@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+import cftime
 import dask
 import numpy as np
 import xarray as xr
@@ -94,15 +95,24 @@ def _calendar(ds: xr.Dataset, time: str) -> str:
     """The data's own calendar, by the name CMIP7 asks for.
 
     CF 1.12 deprecates ``gregorian`` for ``standard``, and CMIP7's checker refuses it; it
-    recommends ``proleptic_gregorian``. The two differ only before 1582-10-15, and xarray holds
-    standard-calendar dates as numpy datetime64, which are proleptic Gregorian, only when none
-    is earlier (else as cftime objects). So datetime64 values are written as
-    ``proleptic_gregorian``, exactly what they are; cftime values keep ``standard``.
+    recommends ``proleptic_gregorian``. The two differ only before 1582-10-15, so dates from
+    then on (and their bounds) are written as ``proleptic_gregorian``, the same numbers; earlier
+    ones keep ``standard``. numpy datetime64 values are proleptic Gregorian already; cftime
+    values are standard-calendar dates outside datetime64's range (2262 on, or before 1582).
     """
     calendar = _input_calendar(ds, time)
-    if calendar in ("gregorian", "standard"):
-        return "proleptic_gregorian" if ds[time].values.dtype.kind == "M" else "standard"
-    return calendar
+    if calendar not in ("gregorian", "standard"):
+        return calendar
+    values = ds[time].values
+    if values.dtype.kind == "M":
+        return "proleptic_gregorian"
+    bnds = bounds_variable(ds, time)
+    earliest = min(ds[bnds].values.min() if bnds is not None else values.min(), values.min())
+    return "proleptic_gregorian" if earliest >= GREGORIAN_START else "standard"
+
+
+GREGORIAN_START = cftime.DatetimeGregorian(1582, 10, 15)
+"""The first Gregorian date; the standard calendar is Julian before it."""
 
 
 def _input_calendar(ds: xr.Dataset, time: str) -> str:

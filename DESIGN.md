@@ -352,7 +352,9 @@ into the CF `history` attribute when the file is written.
 - **Input:** `open_inputs(contract, directory, years=...)`. Each named input's `pattern` (a regular expression on the
   file name) selects its files; they are opened with Dask, one chunk per file, keeping only the input's variable.
   Input finer than the output (daily for a monthly mean) gets one chunk per output period instead, cut before Dask
-  reads, so each output chunk depends on its own input chunks only.
+  reads, so each output chunk depends on its own input chunks only. Dates are numpy datetime64 when every file's
+  fit (1678 to 2262-04-11) and cftime for all files otherwise: a run crossing 2262 had datetime64 and cftime files
+  that could not be combined.
   Named inputs are merged with `join="exact"`: inputs that don't line up (one a year short) are refused, never cut to
   the common part. Gaps and duplicates are named as ranges before any step runs (`missing 2000-03..2000-05,
   2001-11`), stepping through the data's own calendar, for daily, monthly and yearly input. The model's global
@@ -384,9 +386,9 @@ into the CF `history` attribute when the file is written.
   again: the graph `to_netcdf` returns is already fused, so reductions computed with it would read the input twice.
   An existing file is not replaced without `overwrite=True`.
 - Each file gets its own `tracking_id` and `creation_date`; `history` lists the steps that ran. The input calendar is
-  kept, by the name CMIP7 asks for: `gregorian` and `standard` dates held as datetime64 (none before 1582-10-15, where
-  the two differ) are written `proleptic_gregorian`; `standard` dates held as cftime keep `standard`, and are read
-  back as cftime. Time and its bounds are written as float64 in `days since 1850-01-01` (AWI production's choice; a
+  kept, by the name CMIP7 asks for: `gregorian` and `standard` dates from 1582-10-15 on (bounds included), where the
+  two are the same, are written `proleptic_gregorian`; a file with earlier dates keeps `standard`. Dates held as
+  cftime are read back as cftime. Time and its bounds are written as float64 in `days since 1850-01-01` (AWI production's choice; a
   parameter): midpoints fall at 12:00, which integer days can't hold. The output variable gets both `_FillValue` and
   `missing_value` (1e20, in its own type): CF accepts either, CMIP7's checker (cc-plugin-wcrp) wants both, and the
   `fill_value_set` check asks for both. Coordinates and bounds get neither, and
