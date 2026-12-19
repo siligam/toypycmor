@@ -376,7 +376,8 @@ src/toypycmor/
   esmtools.py    comparison of the accumulation period with esm-tools' finished_config.yaml
   memory.py      chunk hints for the write, from the lazy graph
   data/          vendored cmip7-cmor-tables (tag in data/README.md)
-tests/           one file per module; conftest.py builds the acceptance contracts and matching datasets
+tests/           one file per module or topic (test_steps, test_order, test_input_checks, ...); conftest.py builds
+                 the acceptance contracts and matching datasets
 examples/awiesm3/        run file and rule set (YAML), the model step and units modules, tutorial notebook
 examples/pycmor-core-atm/  pycmor's 30 core_atm rules converted and run on synthetic data
 docs/            tutorial
@@ -429,4 +430,4 @@ file names; one `tracking_id` shared by all yearly files of a rule; the input ca
 | cmip7-cmor-tables (vendored) | `DR-1.2.2.6-v1.0.1` |
 | esgvoc | 7.4.0, database `cmip7.2.5.11` |
 | CMIP7 data request (later) | `CMIP7-data-request-api` 1.6.1, content v1.2.2.6 |
-| Tooling | uv, ruff, ty 1.4 (no mypy), pytest |
+| Tooling | uv, ruff, ty 1.5 (no mypy), pytest |
