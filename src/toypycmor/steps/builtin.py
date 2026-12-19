@@ -542,13 +542,18 @@ def set_coordinate_attributes(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
 )
 def set_variable_attributes(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
     """The table's standard_name, long_name, cell_methods and positive; _FillValue and
-    missing_value 1e20 (CMIP7's checker wants both)."""
+    missing_value 1e20 (CMIP7's checker wants both).
+
+    Of the attributes already there only ``units`` and ``coordinates`` (set_scalar_coordinates)
+    stay: the rest came with the input and describe how the model wrote the field (XIOS
+    ``online_operation``, ``interval_operation``, ``interval_write``), not the CMIP7 variable.
+    """
     spec = contract.variable
     name = contract.output_name
     if name not in ds.data_vars:
         raise StepError(f"no {name!r}; rename or combine the inputs first")
     da = ds[name]
-    attrs = {k: v for k, v in da.attrs.items() if k not in ("_FillValue", "missing_value")}
+    attrs = {k: v for k, v in da.attrs.items() if k in ("units", "coordinates")}
     attrs.update(
         standard_name=spec.standard_name,
         long_name=spec.long_name,

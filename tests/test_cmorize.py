@@ -51,6 +51,9 @@ def test_from_files_to_cmip7(name, xios_files, tmp_path):
         # XIOS writes "gregorian"; after 1582 that is proleptic_gregorian, which CMIP7 asks for.
         assert ds["time"].encoding["calendar"] == "proleptic_gregorian"
         assert "title" not in ds.attrs  # XIOS global attributes don't leak through
+        # nor XIOS variable attributes: they say how the model wrote the field
+        xios = {"online_operation", "interval_operation", "interval_write"}
+        assert not xios & set(ds[out].attrs)
         assert not np.isnan(ds[out].values).any()
 
 

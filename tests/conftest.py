@@ -216,7 +216,8 @@ def xios(
     ``coordinates`` encoding (as after reading a file). Monthly midpoints, or daily at noon.
     ``levels`` (hPa) adds a ``pressure_levels`` dimension, named as XIOS names it. Each variable
     says how it was taken over time, as XIOS writes it (``cell_methods: time: mean (interval:
-    6 h)``, ``online_operation: average``; real AWI-ESM3 output). Values are
+    6 h)``, ``online_operation: average``, ``interval_operation``, ``interval_write``; real
+    AWI-ESM3 output). Values are
     random, uniform in ``ranges[name]`` (``0 .. 100`` for a variable not named there).
     """
     if daily:
@@ -237,7 +238,12 @@ def xios(
     rng = np.random.default_rng(seed)
     for name, units in variables.items():
         attrs = {} if units is None else {"units": units}  # None: a file without units
-        attrs |= {"online_operation": "average", "cell_methods": "time: mean (interval: 6 h)"}
+        attrs |= {
+            "online_operation": "average",
+            "cell_methods": "time: mean (interval: 6 h)",
+            "interval_operation": "6 h",
+            "interval_write": "1 d" if daily else "1 month",
+        }
         low, high = (ranges or {}).get(name, (0.0, 100.0))
         ds[name] = (dims, (low + (high - low) * rng.random(shape)).astype("float32"), attrs)
         ds[name].encoding["coordinates"] = "time_centered"
