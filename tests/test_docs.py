@@ -4,9 +4,10 @@ Every tracked Markdown file is read. What is checked, and what is left alone on 
 
 - Relative links must point at a file or folder.
 - A path in backticks is checked when its first part is a top-level entry of the repository
-  (``src/``, ``tests/``, ``DESIGN.md``) or an entry next to the Markdown file. Other paths name
-  files elsewhere (pycmor's rules, esm-tools' ``finished_config.yaml``, the tutorial's output) and
-  are not checked.
+  (``src/``, ``tests/``, ``DESIGN.md``), of ``src/toypycmor/`` (``steps/builtin.py``) or next to
+  the Markdown file. Other paths name files elsewhere (pycmor's rules, esm-tools'
+  ``finished_config.yaml``, the tutorial's output) and are not checked. The "Where to look" table
+  in AGENTS.md is stricter: every file it names must exist.
 - ``toypycmor.x.y`` in backticks must import; ``name()`` in backticks must be defined somewhere in
   ``src/``, ``tests/`` or ``examples/`` (``xr.``, ``np.`` and other libraries are not checked).
 - Python blocks must parse, and their ``from toypycmor... import`` names must exist.
@@ -35,6 +36,7 @@ from toypycmor.rules.yamlio import StrictLoader, read_yaml
 
 ROOT = Path(__file__).parents[1]
 EXAMPLE = ROOT / "examples" / "awiesm3"
+PACKAGE = ROOT / "src" / "toypycmor"
 FENCE = re.compile(r"^```(\w*)[^\n]*\n(.*?)^```", re.S | re.M)
 LIBRARIES = ("xr.", "np.", "pd.", "ds.pycmor.", "yaml.", "dask.")
 RULE_SET_KEYS = {"grid", "input_pattern", "fragments", "rules"}
@@ -105,11 +107,24 @@ def test_repository_paths_exist(doc):
             base = ROOT
         elif (doc.parent / first).exists():
             base = doc.parent
+        elif (PACKAGE / first).exists():
+            base = PACKAGE  # `steps/builtin.py`, as AGENTS.md and DESIGN.md write them
         else:
             continue  # a file outside this repository
         if not (base / token).exists():
             missing.append(token)
     assert not missing, f"{doc.name}: names missing paths {missing}"
+
+
+def test_where_to_look_names_files_that_exist():
+    text = (ROOT / "AGENTS.md").read_text()
+    table = text.split("## Where to look", 1)[1].split("\n## ", 1)[0]
+    names = re.findall(r"`([\w./\-*]+\.(?:py|md|ya?ml))`", table)
+    assert len(names) > 20
+    missing = [
+        n for n in sorted(set(names)) if not any(sorted(base.glob(n)) for base in (ROOT, PACKAGE))
+    ]
+    assert not missing, f"AGENTS.md, Where to look: no such files {missing}"
 
 
 @pytest.mark.parametrize("doc", DOCS, ids=_ids(DOCS))

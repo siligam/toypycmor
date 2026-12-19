@@ -6,6 +6,29 @@ steps, checks or the contract work. docs/reference.md lists every check and buil
 provides and invalidates, which steps provide or break each check, and where it is defined. Look there before
 searching the code.
 
+## Where to look
+
+Paths below are under `src/toypycmor/` unless they start with `tests/`, `docs/` or `examples/`.
+
+| Task | Code | Tests, and what else changes with it |
+|------|------|--------------------------------------|
+| Add or change a built-in step | `steps/builtin.py` (function, params dataclass, the `BUILTIN` tuple) | `tests/test_steps.py`, `tests/test_order.py`; regenerate `docs/reference.md` |
+| Add or change a check | `checks/output.py`, `checks/inputs.py` or `checks/file.py`; find variables with `checks/roles.py` | `tests/test_output_checks.py`, `tests/test_input_checks.py`, `tests/test_checks_on_files.py`, `tests/test_check_cost.py`; regenerate `docs/reference.md`; the count of checks in `docs/tutorial.md` and the notebook |
+| Add a model step (AWI-ESM3) | `examples/awiesm3/awiesm3/steps.py`, named `awiesm3.steps:<function>` in a rule | `tests/test_steps.py`, `tests/test_cmorize.py` |
+| Add or change a run file or rule set key | `rules/model.py` (the dataclasses), `rules/load.py` (the loader; its docstring shows the format), `schema.py` (types) | `tests/test_rules.py`, `tests/test_schema.py`; `docs/tutorial.md`, `examples/awiesm3/*.yaml` |
+| Fragments (`use: name`) | `rules/load.py` | `tests/test_fragments.py` |
+| Step list validation, advice, suggested moves | `pipeline.py` | `tests/test_pipeline.py`, `tests/test_order.py`, `tests/test_fragments.py` |
+| Running steps, checks between steps, the step record | `run.py`, `accessor.py` (`ds.cmor`) | `tests/test_run.py` |
+| Finding, opening and merging input files; gap check | `sources.py`, `infer_freq.py`, `timeaxis.py` | `tests/test_sources.py`, `tests/test_infer_freq.py` |
+| Units: parsing, conversion, the model's units table | `units.py`, `examples/awiesm3/awiesm3/units.py` | `tests/test_units.py` |
+| What the CMOR tables say about a variable | `contract/variable.py`, `contract/compound.py`, `data/` (vendored, don't edit) | `tests/test_contract.py`, `tests/test_vendored_tables.py` |
+| Vocabularies, file names, directories, global attributes | `cv.py` (the only esgvoc import) | `tests/test_cv.py`, `tests/test_write.py` |
+| Writing the file, chunking | `write.py`, `memory.py` | `tests/test_write.py`, `tests/test_memory.py` |
+| `diagnose` report, command line | `diagnose.py`, `cli.py` | `tests/test_diagnose.py`; the commands in `docs/tutorial.md` and CI |
+| Accumulation period against esm-tools | `esmtools.py` | `tests/test_esmtools.py` |
+| Change an error message | where it is raised | grep `tests/` for the old text: tests match on messages; `docs/tutorial.md` has a table of them |
+| Test data | `tests/conftest.py` (contracts and matching datasets) | |
+
 ## Commands
 
 ```sh
