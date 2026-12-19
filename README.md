@@ -79,8 +79,10 @@ The order is always the one you wrote: toypycmor gives advice, it never reorders
 - Regular grids only. No unstructured grids (FESOM) and no GRIB input.
 - It doesn't check that the data is on the grid its label names (only that the label is a CMIP7
   term for the right region); the official checker does.
-- One output file per rule for the whole run, no splitting into multi-year files. Files only for
-  monthly, daily and yearly variables, and no fixed fields: `areacella`, which the files name in
+- One output file per rule for the whole run, unless the run file sets `output.years_per_file`:
+  then one file per N years, aligned to multiples of N, written one after the other in one process.
+  Splitting across jobs is left to you (`toypycmor periods` and `cmorize --years`, see the tutorial).
+  Files only for monthly, daily and yearly variables, and no fixed fields: `areacella`, which the files name in
   `cell_measures`, can't be written.
 - It doesn't check that an experiment requests a variable (no CMIP7 data request).
 - Monthly atmosphere examples for one model setup, far from the hundreds of rules pycmor has.

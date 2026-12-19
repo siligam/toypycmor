@@ -64,6 +64,7 @@ input:
 
 output:
   root: demo/cmorized
+  # years_per_file: 10           # optional: one file per 10 years instead of one for the run
 
 rule_set: rules.yaml
 select: [tas, rsut, ta]          # the rules to run when none are named
@@ -309,6 +310,55 @@ In the written `rsut`, the units are `W m-2`, the calendar is `proleptic_gregori
 says `gregorian`; CMIP7 asks for the new name, and for these dates the two are the same), each
 file has its own `tracking_id`, and `history` lists the steps that ran.
 
+## Long runs: one file per period
+
+By default a rule writes one file for all the run's years. For a long run that is a huge file, and the
+memory the run needs grows with it. `years_per_file: 10` in the run file's `output` section (it is
+there, commented out, in the run file shown at the top of this tutorial) splits the run into files
+of 10 years each. It needs known years: `input.years` or `model.finished_config`.
+
+The files start at multiples of N, so a run from 1855 to 1881 gives 1855-1859, 1860-1869,
+1870-1879 and 1880-1881; a run from 1850 to 2021 gives 1850-1859 up to 2020-2021. Each period is
+opened, run and written on its own, one after the other. If one fails, the rule stops there and the
+message says which period it was and which files were written before. The step list is the same for
+every period, and no built-in step works across a year boundary, so the pieces don't depend on each other.
+
+`--years FIRST LAST` restricts one call to some years of the run (they must lie inside `input.years`);
+the range is split as usual, so the alignment stays on multiples of N. `toypycmor periods` prints the
+pieces, one line per rule and period, tab separated, and nothing else:
+
+```sh
+uv run toypycmor periods run.yaml tas rsut
+```
+
+```
+tas	2000	2009
+tas	2010	2019
+rsut	2000	2009
+rsut	2010	2019
+```
+
+That is what a Slurm job array needs: one task per line. A sketch (names and limits are yours to set):
+
+```sh
+#!/bin/sh
+#SBATCH --account=<project>
+#SBATCH --partition=<partition>
+#SBATCH --array=1-8          # the number of lines `toypycmor periods run.yaml tas rsut` prints
+#SBATCH --mem=32G
+#SBATCH --time=02:00:00
+
+line=$(uv run toypycmor periods run.yaml tas rsut | sed -n "${SLURM_ARRAY_TASK_ID}p")
+rule=$(echo "$line" | cut -f1)
+first=$(echo "$line" | cut -f2)
+last=$(echo "$line" | cut -f3)
+uv run toypycmor cmorize run.yaml "$rule" --years "$first" "$last" --threads 8
+```
+
+Dask's threads bound the memory (more threads, more chunks in memory at once, at about the same
+speed), so `cmorize` uses 8 by default. `--threads N` changes that. If you set `DASK_NUM_WORKERS`
+and don't pass `--threads`, the environment wins.
+
 ## Writing your own rule
 
 Add an entry to `rules:` and change four things from the closest example: the name, the compound
@@ -384,7 +434,7 @@ from toypycmor.cmorize import cmorize
 run = load_run("run.yaml")  # also loads its rule set
 rule = run.rules["rsut"]
 print(diagnose(rule, run))
-written = cmorize(rule, run)
+(written,) = cmorize(rule, run)  # a tuple: one file per period
 ```
 
 Or the pieces `cmorize` is made of:
