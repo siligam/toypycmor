@@ -273,3 +273,14 @@ def test_dask_chunks_match_the_files_chunks(make_xios, tmp_path, monkeypatch):
     assert set(seen[0]) == {2}
     with netCDF4.Dataset(written.path) as nc:
         assert nc["tas"].chunking() == [2, *nc["tas"].shape[1:]]
+
+
+@pytest.mark.usefixtures("awiesm3_steps")
+def test_cell_measures_and_the_external_variable(make_xios, tmp_path):
+    # From esgvoc's branded variable (the vendored table has it empty); areacella isn't in the
+    # file, so CF wants it in external_variables.
+    p, result = produce("tas", make_xios)
+    written = write(result.dataset, p.contract, tmp_path)
+    with netCDF4.Dataset(written.path) as nc:
+        assert nc["tas"].cell_measures == "area: areacella"
+        assert nc.external_variables == "areacella"

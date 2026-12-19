@@ -26,9 +26,6 @@ KNOWN = {
         "the checker reads registered grids from esgvoc's universe database; toypycmor pins "
         "only the cmip7 project database, so the checker can't look g271 up here"
     ),
-    "[ATTR001] Variable '{var}' attribute 'cell_measures' existence": (
-        "the CMIP7 cell measures table is not vendored yet"
-    ),
 }
 
 FILES = {

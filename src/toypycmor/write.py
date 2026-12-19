@@ -279,6 +279,9 @@ def write(
     if steps:
         history = f"{now:%Y-%m-%dT%H:%M:%SZ} toypycmor {__version__}: {', '.join(steps)}"
     out = _encode(ds, contract, time_units)
+    measures = cv.cell_measures(contract)
+    if measures:
+        out[contract.output_name].attrs["cell_measures"] = measures
     out.attrs = cv.global_attributes(
         contract, tracking_id=tracking_id, creation_date=now, history=history
     )

@@ -154,6 +154,10 @@ has a parent, and a section when it has none (amip). The branch times are writte
 them. The esm-tools configuration names the model's own spinup run (`ini_parent_exp_id`) and a parent date per
 component, not CMIP terms, so nothing is read from it here.
 
+`cell_measures` (`area: areacella`) comes from esgvoc's branded variable term; the vendored CMOR tables leave it empty.
+The measure variable isn't written with the data (it is published once per grid), so the file lists it in the global
+`external_variables`, as CF asks.
+
 CMIP7 grid labels are registered grids, not CMIP6's `gr`/`gn`. AWI's 400 × 192 regular output grid is `g271`
 ("regular latitude-longitude, 0.9 × 0.9375 degree"), as in AWI's production mapping. The earlier version's `gr`
 would have produced invalid file names.

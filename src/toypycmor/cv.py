@@ -251,6 +251,15 @@ def new_tracking_id() -> str:
     return TRACKING_PREFIX + str(uuid.uuid4())
 
 
+def cell_measures(contract: Contract) -> str:
+    """The branded variable's ``cell_measures`` (``area: areacella``), or ``""``.
+
+    The vendored CMOR tables leave it empty; esgvoc's branded variable terms have it.
+    """
+    branded = _terms("branded_variable").get(contract.variable.compound_name.branded_name)
+    return " ".join(getattr(branded, "cell_measures", None) or ())
+
+
 def global_attributes(
     contract: Contract,
     *,
@@ -313,6 +322,11 @@ def global_attributes(
         }
     if contract.grid.description:
         attrs["grid"] = contract.grid.description
+    measures = cell_measures(contract)
+    if measures:
+        # CF: variables cell_measures names that aren't in the file (areacella is published
+        # once per grid, not with every variable).
+        attrs["external_variables"] = " ".join(measures.split()[1::2])
     if history:
         attrs["history"] = history
     return attrs
