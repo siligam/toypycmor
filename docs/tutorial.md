@@ -348,12 +348,15 @@ That is what a Slurm job array needs: one task per line. A sketch (names and lim
 #SBATCH --mem=32G
 #SBATCH --time=02:00:00
 
+version=v20270115            # one version for all tasks: they may start on different days
 line=$(uv run toypycmor periods run.yaml tas rsut | sed -n "${SLURM_ARRAY_TASK_ID}p")
 rule=$(echo "$line" | cut -f1)
 first=$(echo "$line" | cut -f2)
 last=$(echo "$line" | cut -f3)
-uv run toypycmor cmorize run.yaml "$rule" --years "$first" "$last" --threads 8
+uv run toypycmor cmorize run.yaml "$rule" --years "$first" "$last" --threads 8 --version "$version"
 ```
+
+Give every task the same `--version`: without it each file's directory gets the date its task ran.
 
 Dask's threads bound the memory (more threads, more chunks in memory at once, at about the same
 speed), so `cmorize` uses 8 by default. `--threads N` changes that. If you set `DASK_NUM_WORKERS`
