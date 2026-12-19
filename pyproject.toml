@@ -56,5 +56,6 @@ python-version = "3.14"
 extra-paths = ["examples/awiesm3"]
 
 [tool.ty.analysis]
-# IPython comes with Jupyter, not with this project.
-allowed-unresolved-imports = ["IPython.**"]
+# IPython comes with Jupyter, and check_notebook.py runs with nbclient and nbformat added
+# (uv run --with): none of them are dependencies of this project.
+allowed-unresolved-imports = ["IPython.**", "nbclient.**", "nbformat.**"]

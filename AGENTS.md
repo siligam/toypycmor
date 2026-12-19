@@ -24,7 +24,7 @@ Paths below are under `src/toypycmor/` unless they start with `tests/`, `docs/` 
 | What the CMOR tables say about a variable | `contract/variable.py`, `contract/compound.py`, `data/` (vendored, don't edit) | `tests/test_contract.py`, `tests/test_vendored_tables.py` |
 | Vocabularies, file names, directories, global attributes | `cv.py` (the only esgvoc import) | `tests/test_cv.py`, `tests/test_write.py` |
 | Writing the file, chunking | `write.py`, `memory.py` | `tests/test_write.py`, `tests/test_memory.py` |
-| `diagnose` report, command line | `diagnose.py`, `cli.py` | `tests/test_diagnose.py`; the commands in `docs/tutorial.md` and CI |
+| `diagnose` report, command line | `diagnose.py`, `cli.py` | `tests/test_diagnose.py`; the commands in `docs/tutorial.md` and CI; the notebook (`examples/awiesm3/check_notebook.py --update`) |
 | Accumulation period against esm-tools | `esmtools.py` | `tests/test_esmtools.py` |
 | Change an error message | where it is raised | grep `tests/` for the old text: tests match on messages; `docs/tutorial.md` has a table of them |
 | Test data | `tests/conftest.py` (contracts and matching datasets) | |
@@ -69,13 +69,13 @@ CI (`.github/workflows/ci.yml`) runs the same checks and the tests. Run `uv run 
 
 ## Tutorial notebook
 
-- `examples/awiesm3/tutorial.ipynb` is stored with its outputs, so it reads on GitHub. After changing it, or
-  anything it shows, run it in a scratch copy of the repository (`examples/awiesm3` plus `tests/`, since
-  `make_demo_input.py` imports `tests/conftest.py`), with `uv run --with nbconvert --with ipykernel jupyter
-  nbconvert --to notebook --execute --inplace tutorial.ipynb`, and copy the result back. Check that no scratch
-  path or home directory is in the stored outputs (`grep -c "/tmp/\|/home/"`), and that no cell has an error.
+- `examples/awiesm3/tutorial.ipynb` is stored with its outputs, so it reads on GitHub, and CI fails when they are
+  out of date. After changing the notebook, or anything it shows, run
+  `uv run --with nbclient --with ipykernel python examples/awiesm3/check_notebook.py --update` and commit the
+  notebook. The script runs it in a scratch copy, refuses error cells and scratch or home paths in the outputs,
+  and leaves the file alone when only timestamps and ids would change. Without `--update` it prints what is stale.
 - The overview diagram is a cell attachment and `tutorial-overview.svg` is its source. After editing the SVG, embed
-  it again so the attachment equals the file, then run the notebook again.
+  it again so the attachment equals the file, then run `check_notebook.py --update`.
 
 ## Writing
 

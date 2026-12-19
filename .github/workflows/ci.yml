@@ -46,3 +46,6 @@ jobs:
           uv run python make_demo_input.py
           uv run toypycmor diagnose run.yaml rsut
           uv run toypycmor cmorize run.yaml
+      # The notebook is stored with its outputs; they must be what the code prints today.
+      - name: Notebook outputs are current
+        run: uv run --with nbclient --with ipykernel python examples/awiesm3/check_notebook.py
