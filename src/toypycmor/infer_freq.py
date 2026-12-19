@@ -46,14 +46,10 @@ def _to_ordinal_days(times_values: np.ndarray) -> np.ndarray:
     """Timestamps (cftime, datetime64 or datetime) as day numbers; only differences are used."""
     first = times_values[0]
     if hasattr(first, "calendar"):
-        # cftime: difference from the series' own first timestamp, since
-        # there's no calendar-independent epoch to convert to directly.
-        return np.array(
-            [
-                (t - first).days + (t.hour / 24 + t.minute / 1440 + t.second / 86400)
-                for t in times_values
-            ]
-        )
+        # cftime: the whole difference from the series' own first timestamp, in its calendar
+        # (there's no calendar-independent epoch). Not whole days plus each stamp's clock time:
+        # from a first stamp at 06:00 that put the next 00:00 a quarter day *before* it.
+        return np.array([(t - first).total_seconds() / 86400 for t in times_values])
     if hasattr(first, "toordinal"):
         return np.array(
             [t.toordinal() + t.hour / 24 + t.minute / 1440 + t.second / 86400 for t in times_values]

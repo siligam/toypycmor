@@ -152,3 +152,18 @@ def test_nat_is_refused_not_turned_into_a_huge_delta():
     times = np.array(["2000-01-01", "NaT", "2000-03-01"], dtype="datetime64[ns]")
     with pytest.raises(ValueError, match="NaT"):
         _to_ordinal_days(times)
+
+
+@pytest.mark.parametrize("start_hour", [0, 3, 6, 18])
+def test_sub_daily_cftime_steps_are_even_whatever_the_first_hour(start_hour):
+    # Whole days plus each stamp's clock time made the first 00:00 after a 06:00 start a
+    # quarter day *before* it (0, .25, .5, -.25, 1, ...): six-hourly no-leap data from 06:00
+    # came out irregular. Ported from pycmor, which has the same conversion.
+    cftime = pytest.importorskip("cftime")
+    from datetime import timedelta
+
+    first = cftime.DatetimeNoLeap(2000, 2, 27, start_hour)
+    times = np.array([first + timedelta(hours=6 * i) for i in range(12)], dtype=object)
+    assert np.allclose(np.diff(_to_ordinal_days(times)), 0.25)
+    result = infer_frequency(times, calendar="noleap", strict=True)
+    assert (result.frequency, result.status) == ("6h", "valid")
