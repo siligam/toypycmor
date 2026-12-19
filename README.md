@@ -86,7 +86,8 @@ out of date or wrong in places; corrections are welcome (open an issue).
 
 What looks most useful to carry over, one piece at a time, is a compliance-style check that runs
 on any dataset, and steps that declare what they need and provide. Neither needs a rewrite. The
-reasoning, including what did not work in an earlier version, is in [DESIGN.md](DESIGN.md).
+reasoning, including what did not work in an earlier version, is in [DESIGN.md](DESIGN.md). Every check and
+built-in step is listed in [docs/reference.md](docs/reference.md).
 
 The 30 AWI-ESM3 LR `core_atm` rules from pycmor were converted and run through toypycmor on
 synthetic data: 29 run and agree with pycmor's arithmetic (one has no input files). The details

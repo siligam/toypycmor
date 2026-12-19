@@ -2,7 +2,9 @@
 
 Prototype of a CMORization architecture: a contract says what the output must look like, steps declare what they
 need and provide, and the real data is checked before and after every step. Read DESIGN.md before changing how
-steps, checks or the contract work.
+steps, checks or the contract work. docs/reference.md lists every check and built-in step: what it requires,
+provides and invalidates, which steps provide or break each check, and where it is defined. Look there before
+searching the code.
 
 ## Commands
 
@@ -19,7 +21,10 @@ CI (`.github/workflows/ci.yml`) runs the same checks and the tests. Run `uv run 
 ## Code
 
 - ALWAYS declare a new step with `@step(requires=..., provides=..., invalidates=...)` in `src/toypycmor/steps/` and
-  a new check with `@check("<name>")` in `src/toypycmor/checks/`.
+  a new check with `@check("<name>")` in `src/toypycmor/checks/`. Its docstring's first line is its description.
+- After adding or changing a check or a step, regenerate the reference with
+  `uv run python -m toypycmor.reference > docs/reference.md` (`tests/test_reference.py` fails until you do).
+  NEVER edit docs/reference.md by hand.
 - NEVER add automatic step ordering or run steps in parallel. The step list is the one the user wrote (DESIGN.md,
   "Not in scope"); advice and suggested moves are fine.
 - When `tests/test_order.py` fails, a step's declarations are missing something: fix the declarations, never the
