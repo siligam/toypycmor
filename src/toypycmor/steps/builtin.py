@@ -404,6 +404,13 @@ def set_time_midpoint(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
 # --- space --------------------------------------------------------------------------------
 
 
+def _float64(values: np.ndarray) -> np.ndarray:
+    """float64 values; float32 ones by their shortest decimal, which is what was meant."""
+    if values.dtype == np.float32:
+        return values.astype(str).astype("float64")
+    return values.astype("float64")
+
+
 def _edges(values: np.ndarray) -> np.ndarray:
     """Cell bounds halfway between neighbours, extrapolated at the ends."""
     mid = (values[:-1] + values[1:]) / 2
@@ -419,14 +426,19 @@ def _edges(values: np.ndarray) -> np.ndarray:
     kind="describe",
 )
 def set_spatial_bounds(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
-    """Latitude and longitude bounds halfway between points, all float64; latitude kept in ±90."""
+    """Latitude and longitude bounds halfway between points, all float64; latitude kept in ±90.
+
+    float32 coordinates (XIOS writes them) are read as the decimals they print as (0.45, not
+    0.44999998807907104), so the bounds of a 0.9 degree grid are 0 and 360, not -3e-08 and
+    359.99998.
+    """
     for axis in contract.variable.dimension_axes:
         if axis.axis not in ("X", "Y") or not axis.must_have_bounds:
             continue
         name = axis.out_name
         if name not in ds.coords:
             raise StepError(f"no coordinate {name!r}")
-        values = ds[name].values.astype("float64")
+        values = _float64(ds[name].values)
         if values.size < 2:
             raise StepError(f"{name}: one point, can't infer cell bounds")
         bounds = _edges(values)
@@ -436,7 +448,7 @@ def set_spatial_bounds(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
         old = bounds_variable(ds, name)
         if old is not None:
             ds = ds.drop_vars(old)
-        coord = ds[name].astype("float64").assign_attrs(bounds=bnds)
+        coord = ds[name].copy(data=values).assign_attrs(bounds=bnds)
         ds = ds.assign_coords({name: coord}).assign({bnds: ((name, "bnds"), bounds)})
     return ds
 

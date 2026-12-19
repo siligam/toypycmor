@@ -230,6 +230,19 @@ def test_spatial_bounds_stay_within_the_poles(tas_contract):
     assert out["lon"].dtype == np.float64 and ds["lon"].dtype == np.float32
 
 
+def test_float32_coordinates_give_round_bounds(tas_contract):
+    """Regression: the AWI-ESM3 0.9 degree grid (float32 lon 0.45 .. 359.55, Levante esm-hist)
+    gave lon bounds -2.98e-08 .. 359.99998."""
+    lon = (0.45 + 0.9 * np.arange(400)).astype("float32")
+    lat = np.linspace(-89.0, 89.0, 90).astype("float32")
+    out = resolve_step("set_spatial_bounds")(
+        xr.Dataset(coords={"lat": lat, "lon": lon}), tas_contract
+    )
+    assert out["lon_bnds"].values[0, 0] == 0.0 and out["lon_bnds"].values[-1, 1] == 360.0
+    assert out["lon"].values[0] == 0.45  # the decimal, not 0.44999998807907104
+    assert (out["lon_bnds"].values[1:, 0] == out["lon_bnds"].values[:-1, 1]).all()
+
+
 # --- the registry ---------------------------------------------------------------------------
 
 
