@@ -65,6 +65,14 @@ class InputError(RuntimeError):
 def find_files(directory: Path, spec: Input, years: tuple[int, int] | None = None) -> list[Path]:
     """The files matching the input's pattern; with ``years`` and a pattern naming the groups
     ``first`` and ``last``, only those whose years overlap ``years``."""
+    return _select_files(directory, spec, years)[0]
+
+
+def _select_files(
+    directory: Path, spec: Input, years: tuple[int, int] | None
+) -> tuple[list[Path], int, tuple[int, int] | None]:
+    """``find_files``, plus how many files matched and, when the pattern names them, the years
+    all matching files hold (by their names)."""
     if not spec.pattern:
         raise InputError(f"input {spec.name!r}: no file pattern in the rule")
     try:
@@ -76,10 +84,9 @@ def find_files(directory: Path, spec: Input, years: tuple[int, int] | None = Non
     files = sorted(p for p in directory.iterdir() if p.is_file() and pattern.search(p.name))
     if not files:
         raise InputError(f"input {spec.name!r}: no file in {directory} matches '{spec.pattern}'")
-    if years is None or not {"first", "last"} <= pattern.groupindex.keys():
-        return files
-    first, last = years
-    kept = []
+    if not {"first", "last"} <= pattern.groupindex.keys():
+        return files, len(files), None
+    named = []
     for path in files:
         match = pattern.search(path.name)
         assert match is not None
@@ -89,14 +96,18 @@ def find_files(directory: Path, spec: Input, years: tuple[int, int] | None = Non
                 f"input {spec.name!r}: the groups first and last of '{spec.pattern}' must be "
                 f"years, got {match['first']!r} and {match['last']!r} in {path.name}"
             )
-        if int(start) <= last and int(end) >= first:
-            kept.append(path)
+        named.append((path, int(start), int(end)))
+    held = (min(n[1] for n in named), max(n[2] for n in named))
+    if years is None:
+        return files, len(files), held
+    first, last = years
+    kept = [path for path, start, end in named if start <= last and end >= first]
     if not kept:
         raise InputError(
             f"input {spec.name!r}: no file in {directory} holds {first}-{last} "
             f"(by the years in the names, '{spec.pattern}')"
         )
-    return kept
+    return kept, len(files), held
 
 
 def load_units_table(ref: str) -> dict[str, str]:
@@ -208,7 +219,7 @@ def _open(
     period: str | None,
     time_stamps: str | None = None,
 ) -> xr.Dataset:
-    files = find_files(directory, spec, years)
+    files, matched, held = _select_files(directory, spec, years)
     opened = _open_files(files, period)
     ds = xr.combine_by_coords(
         opened,
@@ -248,6 +259,9 @@ def _open(
         if time is None:
             raise InputError(f"input {spec.name!r}: years given, but no time dimension")
         first, last = years
+        if held is None and ds.sizes[time]:  # the names don't say; the time axis of all does
+            ends = _dates(ds[time].values[[0, -1]])
+            held = (ends[0].year, ends[1].year)
         if bounds is not None:  # by the cell, wherever its time value sits
             year = np.array([t.year for t in _dates(midpoints(ds[bounds].values))])
             ds = ds.isel({time: np.flatnonzero((year >= first) & (year <= last))})
@@ -260,6 +274,13 @@ def _open(
         if ds.encoding.get("time_moved"):  # start or end stamps: every value moved
             ds.encoding["time_moved"] = ds.sizes[time]
     ds.encoding["source_files"] = [str(p) for p in files]
+    # For diagnose: how many files matched, whether the names gave the years, and the years
+    # all matching files hold (by the names, or by the time axis when all were opened).
+    ds.encoding["file_years"] = {
+        "matched": matched,
+        "named": "first" in re.compile(spec.pattern or "").groupindex,
+        "held": held,
+    }
     return ds
 
 

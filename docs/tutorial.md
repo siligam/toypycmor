@@ -327,6 +327,9 @@ A period opens only its own files when the input pattern says which years a file
 named groups `first` and `last`, as the example rule set does:
 `atm_remapped_1m_{variable}_(?P<first>\d{4})-(?P<last>\d{4})\.nc$`. Without them every file of
 the run is opened, and the years are picked from the time axis afterwards.
+`diagnose` notes it when a pattern without the groups makes it open files only to leave them out,
+and when the files hold more years than `input.years` takes (a short test run, or a typo in the
+years): `input '2t': the files hold 1850-2021; input.years takes 1850-1859`.
 
 `--years FIRST LAST` restricts one call to some years of the run (they must lie inside `input.years`);
 the range is split as usual, so the alignment stays on multiples of N. `toypycmor periods` prints the

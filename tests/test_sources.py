@@ -108,6 +108,17 @@ def test_no_file_for_the_years(xios_files):
         open_inputs(tas_contract_from_rule(), xios_files.directory, years=(2005, 2006))
 
 
+def test_files_named_a_year_late_are_refused(xios_files):
+    # Files named by the restart date (the 2000 data in "..._2001-2001.nc"): the years in the
+    # names pick the wrong files, and the gap check names the months they lack.
+    xios_files(TAS_STEM, {"2t": "K"}, years=range(2000, 2003))
+    for year in (2002, 2001, 2000):
+        old = xios_files.directory / f"{TAS_STEM}_{year}-{year}.nc"
+        old.rename(old.with_name(f"{TAS_STEM}_{year + 1}-{year + 1}.nc"))
+    with pytest.raises(InputError, match=r"input '2t': missing 2002-01\.\.2002-12$"):
+        open_inputs(tas_contract_from_rule(), xios_files.directory, years=(2001, 2002))
+
+
 def test_the_year_groups_must_hold_years(tmp_path):
     from toypycmor.contract import Input
 

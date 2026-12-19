@@ -297,3 +297,50 @@ def test_two_rules_for_one_output_are_refused_up_front(xios_files, tmp_path, cap
         "rules tas, tas_from_daily all write atmos.tas.tavg-h2m-hxy-u.mon.glb; name one of them\n"
     )
     assert not (tmp_path / "cmor").exists()
+
+
+TAS = RULES["tas"]
+TAS_STEM = "atm_remapped_1m_2t"
+NO_YEAR_GROUPS = r"atm_remapped_1m_2t_\d{4}-\d{4}\.nc$"
+
+
+def _without_year_groups(rule):
+    spec = dataclasses.replace(rule.inputs["2t"], pattern=NO_YEAR_GROUPS)
+    return dataclasses.replace(rule, inputs={"2t": spec})
+
+
+def test_no_year_notes_when_the_files_hold_the_run(xios_files):
+    xios_files(TAS_STEM, {"2t": "K"}, years=range(2000, 2003))
+    found = diagnose(TAS, config(xios_files, years=(2000, 2002)))
+    assert found.ok, str(found)
+    assert not [n for n in found["inputs"].notes if n.startswith("input '2t'")]
+
+
+def test_files_holding_more_years_than_the_run_are_noted(xios_files):
+    # A short test run, or a typo in input.years: either way, say what was left out.
+    xios_files(TAS_STEM, {"2t": "K"}, years=range(2000, 2003))
+    found = diagnose(TAS, config(xios_files, years=(2000, 2001)))
+    assert found.ok, str(found)
+    assert "input '2t': the files hold 2000-2002; input.years takes 2000-2001" in (
+        found["inputs"].notes
+    )
+    assert not [n for n in found["inputs"].notes if "doesn't name the years" in n]
+
+
+def test_a_pattern_without_year_groups_is_noted(xios_files):
+    xios_files(TAS_STEM, {"2t": "K"}, years=range(2000, 2003))
+    rule = _without_year_groups(TAS)
+    found = diagnose(rule, config(xios_files, years=(2000, 2001)))
+    assert found.ok, str(found)
+    assert found["inputs"].notes[:2] == (
+        "input '2t': the files hold 2000-2002; input.years takes 2000-2001",
+        "input '2t': the pattern doesn't name the years (groups first and last), so all 3 "
+        "files are opened and the years picked afterwards",
+    )
+    # Splitting into periods makes every period open them all, even when the years match.
+    found = diagnose(rule, config(xios_files, years=(2000, 2002), years_per_file=1))
+    assert (
+        found["inputs"]
+        .notes[0]
+        .endswith("picked afterwards; with output.years_per_file every period opens them all")
+    )

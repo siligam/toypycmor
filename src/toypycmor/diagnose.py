@@ -262,6 +262,7 @@ def _inputs_stage(
             None,
         )
     findings, summaries, parts = [], [], []
+    year_notes: list[str] = []
     for spec in contract.inputs.values():
         try:
             ds = open_input(
@@ -278,6 +279,7 @@ def _inputs_stage(
             summaries.append(InputSummary(spec.name, error=f"not opened: {err}"))
             continue
         summaries.append(_summary(spec, ds, contract.variable.frequency))
+        year_notes += _year_notes(spec.name, ds, config)
         parts.append(ds)
     merged = None
     if not findings:
@@ -285,12 +287,40 @@ def _inputs_stage(
             merged = merge_inputs(contract, parts)
         except InputError as err:
             findings.append(Finding("input", ", ".join(contract.inputs), str(err)))
-    notes: tuple[str, ...] = ()
+    notes: tuple[str, ...] = tuple(year_notes)
     if merged is not None:
         report = run_checks(merged, contract, scope="input")
-        notes = tuple(f"{r.name}: {r.message}" for r in report if r.passed and r.message)
+        notes += tuple(f"{r.name}: {r.message}" for r in report if r.passed and r.message)
     status = Status.FAILED if findings else Status.OK
     return Stage("inputs", status, tuple(findings), notes), tuple(summaries), merged
+
+
+def _year_notes(name: str, ds: xr.Dataset, config: RunConfig) -> list[str]:
+    """Years in the files that the run leaves out, and files opened only to be left out.
+
+    Notes, not findings: a run may mean to take part of the files (a short test), and a model's
+    file names may not carry the years.
+    """
+    facts = ds.encoding.get("file_years")
+    if config.years is None or not facts or facts["held"] is None:
+        return []
+    first, last = config.years
+    held_first, held_last = facts["held"]
+    notes = []
+    if held_first < first or held_last > last:
+        notes.append(
+            f"input {name!r}: the files hold {held_first}-{held_last}; "
+            f"input.years takes {first}-{last}"
+        )
+    if not facts["named"] and (notes or config.years_per_file is not None):
+        text = (
+            f"input {name!r}: the pattern doesn't name the years (groups first and last), so "
+            f"all {facts['matched']} files are opened and the years picked afterwards"
+        )
+        if config.years_per_file is not None:
+            text += "; with output.years_per_file every period opens them all"
+        notes.append(text)
+    return notes
 
 
 def diagnose(rule: Rule, config: RunConfig) -> Diagnosis:
