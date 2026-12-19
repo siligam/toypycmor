@@ -2,9 +2,9 @@
 
 Prototype of a CMORization architecture: a contract says what the output must look like, steps declare what they
 need and provide, and the real data is checked before and after every step. Read DESIGN.md before changing how
-steps, checks or the contract work. docs/reference.md lists every check and built-in step: what it requires,
-provides and invalidates, which steps provide or break each check, and where it is defined. Look there before
-searching the code.
+steps, checks or the contract work. docs/reference.md lists every key of the run file and the rule set (type,
+default, what it is), and every check and built-in step: what it requires, provides and invalidates, which steps
+provide or break each check, and where it is defined. Look there before searching the code.
 
 ## Where to look
 
@@ -15,7 +15,7 @@ Paths below are under `src/toypycmor/` unless they start with `tests/`, `docs/` 
 | Add or change a built-in step | `steps/builtin.py` (function, params dataclass, the `BUILTIN` tuple) | `tests/test_steps.py`, `tests/test_order.py`; regenerate `docs/reference.md` |
 | Add or change a check | `checks/output.py`, `checks/inputs.py` or `checks/file.py`; find variables with `checks/roles.py` | `tests/test_output_checks.py`, `tests/test_input_checks.py`, `tests/test_checks_on_files.py`, `tests/test_check_cost.py`; regenerate `docs/reference.md`; the count of checks in `docs/tutorial.md` and the notebook |
 | Add a model step (AWI-ESM3) | `examples/awiesm3/awiesm3/steps.py`, named `awiesm3.steps:<function>` in a rule | `tests/test_steps.py`, `tests/test_cmorize.py` |
-| Add or change a run file or rule set key | `rules/model.py` (the dataclasses), `rules/load.py` (the loader; its docstring shows the format), `schema.py` (types) | `tests/test_rules.py`, `tests/test_schema.py`; `docs/tutorial.md`, `examples/awiesm3/*.yaml` |
+| Add or change a run file or rule set key | `rules/model.py` (the dataclasses), `rules/load.py` (the loader; its docstring shows the format), `schema.py` (types) | `tests/test_rules.py`, `tests/test_schema.py`; regenerate `docs/reference.md`; `docs/tutorial.md`, `examples/awiesm3/*.yaml` |
 | Fragments (`use: name`) | `rules/load.py` | `tests/test_fragments.py` |
 | Step list validation, advice, suggested moves | `pipeline.py` | `tests/test_pipeline.py`, `tests/test_order.py`, `tests/test_fragments.py` |
 | Running steps, checks between steps, the step record | `run.py`, `accessor.py` (`ds.cmor`) | `tests/test_run.py` |
@@ -45,7 +45,8 @@ CI (`.github/workflows/ci.yml`) runs the same checks and the tests. Run `uv run 
 
 - ALWAYS declare a new step with `@step(requires=..., provides=..., invalidates=...)` in `src/toypycmor/steps/` and
   a new check with `@check("<name>")` in `src/toypycmor/checks/`. Its docstring's first line is its description.
-- After adding or changing a check or a step, regenerate the reference with
+- A new run file or rule set key gets a docstring under its field in `rules/load.py`; the reference shows it.
+- After adding or changing a key, a check or a step, regenerate the reference with
   `uv run python -m toypycmor.reference > docs/reference.md` (`tests/test_reference.py` fails until you do).
   NEVER edit docs/reference.md by hand.
 - NEVER add automatic step ordering or run steps in parallel. The step list is the one the user wrote (DESIGN.md,

@@ -375,13 +375,13 @@ src/toypycmor/
   units.py, timeaxis.py, infer_freq.py   helpers
   esmtools.py    comparison of the accumulation period with esm-tools' finished_config.yaml
   memory.py      chunk hints for the write, from the lazy graph
-  reference.py   docs/reference.md from the check and step registries
+  reference.py   docs/reference.md: file keys from the loader's dataclasses, checks and steps from the registries
   data/          vendored cmip7-cmor-tables (tag in data/README.md)
 tests/           one file per module or topic (test_steps, test_order, test_input_checks, ...); conftest.py builds
                  the acceptance contracts and matching datasets
 examples/awiesm3/        run file and rule set (YAML), the model step and units modules, tutorial notebook
 examples/pycmor-core-atm/  pycmor's 30 core_atm rules converted and run on synthetic data
-docs/            tutorial; reference of checks and steps (generated)
+docs/            tutorial; reference of file keys, checks and steps (generated)
 ```
 
 Dependencies point one way: `data` ← `contract` ← `checks` ← `steps` ← `pipeline` ← `run` ← `cmorize`, `diagnose` ←

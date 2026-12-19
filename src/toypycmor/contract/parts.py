@@ -15,13 +15,21 @@ class OutputIdentity:
     """
 
     activity_id: str
+    """The activity, ``CMIP``."""
     institution_id: str
+    """The institution, ``AWI``."""
     source_id: str
+    """The model, ``AWI-ESM3-5-2-cc-LR``."""
     experiment_id: str
+    """The experiment, ``piControl``."""
     variant_label: str
+    """Realization, initialization, physics and forcing indices, ``r1i1p1f1``."""
     mip_era: str = "CMIP7"
+    """The MIP era."""
     nominal_resolution: str | None = None
+    """The model's nominal resolution, ``100 km``. Optional to load, required to write."""
     license_id: str | None = None
+    """The data license, ``CC-BY-4.0``. Optional to load, required to write."""
 
 
 @dataclass(frozen=True)
@@ -123,4 +131,7 @@ class Processing:
     """
 
     frequency_tolerance: float = 0.15
+    """Relative tolerance when comparing the time spacing with the frequency: 0.15 lets
+    28-31-day months count as monthly."""
     output_dtype: str | None = None
+    """The data type of the written variable. Default ``float32``."""

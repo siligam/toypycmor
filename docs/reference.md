@@ -1,11 +1,116 @@
-# Reference: checks and built-in steps
+# Reference: run files, rule sets, checks and built-in steps
 
-Generated from the registries: don't edit by hand. After changing a check or a step, run
+Generated from the code: don't edit by hand. After changing a key, a check or a step, run
 `uv run python -m toypycmor.reference > docs/reference.md`; `tests/test_reference.py`
 fails until you do. Model steps (`module:function` in a rule) live with the model, for
-AWI-ESM3 in `examples/awiesm3/awiesm3/steps.py`. How checks and steps work: DESIGN.md.
+AWI-ESM3 in `examples/awiesm3/awiesm3/steps.py`. How it all works: DESIGN.md; a walk
+through the examples: docs/tutorial.md.
 
-## Overview
+## Run file
+
+What changes with every run. Paths are relative to the run file. Unknown keys are errors,
+and every problem in a file is reported at once, with the path of its key.
+
+### Top level
+
+| Key | Type | Default | What it is |
+|-----|------|---------|------------|
+| `identity` | mapping | **required** | Who and what made the output, the same for every rule of the run (keys under `identity`). |
+| `model` | mapping | - | How the model wrote its output (keys under `model`). |
+| `input` | mapping | - | Where the input files are (keys under `input`). Needed by `diagnose` and `cmorize`. |
+| `output` | mapping | - | Where the CMIP7 files go (keys under `output`). Needed by `cmorize`. |
+| `rule_set` | str | - | The rule set file, relative to the run file. Or leave it out and write the rule set's keys (`grid`, `input_pattern`, `fragments`, `rules`) in the run file; not both. |
+| `select` | list of str | - | The rules to run when the command line names none. Default: all of them. |
+| `grid` | mapping | - | As in the rule set, when it is written in the run file. |
+| `input_pattern` | str | - | As in the rule set, when it is written in the run file. |
+| `fragments` | mapping | - | As in the rule set, when it is written in the run file. |
+| `rules` | mapping | - | As in the rule set, when it is written in the run file. |
+
+### `identity`
+
+| Key | Type | Default | What it is |
+|-----|------|---------|------------|
+| `activity_id` | str | **required** | The activity, `CMIP`. |
+| `institution_id` | str | **required** | The institution, `AWI`. |
+| `source_id` | str | **required** | The model, `AWI-ESM3-5-2-cc-LR`. |
+| `experiment_id` | str | **required** | The experiment, `piControl`. |
+| `variant_label` | str | **required** | Realization, initialization, physics and forcing indices, `r1i1p1f1`. |
+| `mip_era` | str | `CMIP7` | The MIP era. |
+| `nominal_resolution` | str | - | The model's nominal resolution, `100 km`. Optional to load, required to write. |
+| `license_id` | str | - | The data license, `CC-BY-4.0`. Optional to load, required to write. |
+
+### `model`
+
+| Key | Type | Default | What it is |
+|-----|------|---------|------------|
+| `accumulation_period` | str | - | How long the model accumulates radiation and precipitation before each output: the time step times the output frequency (`1 hour`). `deaccumulate` divides by it. |
+| `finished_config` | str | - | The run's esm-tools `finished_config.yaml`, relative to the run file. `diagnose` and `cmorize` warn when its period disagrees with `accumulation_period`. |
+
+### `input`
+
+| Key | Type | Default | What it is |
+|-----|------|---------|------------|
+| `directory` | str | **required** | Folder of the model's output files, relative to the run file. |
+| `years` | list of int | - | First and last year to read, `[2000, 2009]`. Default: every time step in the files; years the files don't have are an error. |
+| `units` | str | - | The model's units table as `module:name` (`awiesm3.units:XIOS`): units for variables whose files have none. Never replaces units a file has. |
+
+### `output`
+
+| Key | Type | Default | What it is |
+|-----|------|---------|------------|
+| `root` | str | **required** | Folder the CMIP7 directory tree is written under, relative to the run file. |
+| `time_units` | str | - | Units of the output time axis. Default `days since 1850-01-01`. |
+
+## Rule set
+
+What stays the same for a model setup: a file named by the run file's `rule_set`, or the
+same keys written in the run file. Step parameters are listed with each step under Steps.
+
+### Top level
+
+| Key | Type | Default | What it is |
+|-----|------|---------|------------|
+| `grid` | mapping | - | The default grid of every rule (keys under `grid`); a rule may set its own on top. Needed unless every rule has its own. |
+| `input_pattern` | str | - | Regular expression for input file names; `{variable}` stands for the input's variable name. An input may give its own `pattern`. |
+| `fragments` | mapping | - | Named step lists, name to list of steps; a rule includes one with `use: name`. |
+| `rules` | mapping | - | The rules, rule name to rule (keys under `rules.<name>`). |
+
+### `grid`
+
+| Key | Type | Default | What it is |
+|-----|------|---------|------------|
+| `label` | str | **required** | The CMIP7 grid label, `g271`; checked against the vocabularies. |
+| `type` | str | `regular` | Only `regular` (latitude and longitude) is supported. |
+| `description` | str | empty | Free text, written to the file's `grid` attribute. |
+
+### `rules.<name>`
+
+| Key | Type | Default | What it is |
+|-----|------|---------|------------|
+| `compound_name` | str | **required** | The CMIP7 compound name, `atmos.tas.tavg-h2m-hxy-u.mon.glb`. Its table entry gives the units, attributes and dimensions of the output. |
+| `inputs` | mapping or list | **required** | The named inputs: name to the units the rule expects (`{tisr: J m-2}`), name to an input entry (keys under `rules.<name>.inputs.<input>`), or a list of names. |
+| `steps` | list | **required** | The steps, in order. Each is a built-in step's name, a model step as `module:function`, `{name: parameters}` for a step with parameters, or `{use: fragment}`. |
+| `grid` | mapping | - | Grid keys for this rule, on top of the rule set's `grid`. |
+| `processing` | mapping | - | Processing choices (keys under `rules.<name>.processing`). |
+
+### `rules.<name>.inputs.<input>`
+
+| Key | Type | Default | What it is |
+|-----|------|---------|------------|
+| `units` | str | - | The units the rule expects the raw data in; a file in other units is refused. |
+| `pattern` | str | - | Regular expression for this input's file names, instead of the rule set's `input_pattern`. |
+| `variable` | str | - | The variable's name in the files, when it differs from the input's name. |
+
+### `rules.<name>.processing`
+
+| Key | Type | Default | What it is |
+|-----|------|---------|------------|
+| `frequency_tolerance` | float | `0.15` | Relative tolerance when comparing the time spacing with the frequency: 0.15 lets 28-31-day months count as monthly. |
+| `output_dtype` | str | - | The data type of the written variable. Default `float32`. |
+
+## Checks
+
+Scopes: `input` expectations about the raw data, checked before any step; `output` what the written file must satisfy, checked after every step; `file` only on the written file, checked when it is reopened.
 
 | Check | Scope | Passes when |
 |-------|-------|-------------|
@@ -31,28 +136,6 @@ AWI-ESM3 in `examples/awiesm3/awiesm3/steps.py`. How checks and steps work: DESI
 | `units_known` | output | The variable in the output role has a units attribute. |
 | `variable_attrs_correct` | output | standard_name, long_name, cell_methods (and positive) as in the table. |
 | `vertical_levels_correct` | output | A coordinate with requested levels (plev19) has exactly those values, in that order. |
-
-| Step | Kind | What it does |
-|------|------|--------------|
-| `convert_units` | data | Convert the output variable to the table's units, spelled as the table spells them. |
-| `deaccumulate` | data | Divide an amount accumulated over the period by its length in seconds: a rate. |
-| `linear_combination` | data | Output = sum of factor × input; the inputs are dropped. |
-| `rename_to_output` | metadata | Rename an input variable to the output name (2t -> tas). |
-| `scale_by` | data | Multiply or divide the output variable by a constant that has units. |
-| `select_pressure_levels` | data | Keep exactly the table's requested levels (plev19), in its order and units (Pa). |
-| `set_coordinate_attributes` | describe | CF attributes on the coordinates, and the output's 'coordinates' list of scalars. |
-| `set_scalar_coordinates` | describe | Add the table's scalar coordinates (height = 2 m) with their attributes. |
-| `set_spatial_bounds` | describe | Latitude and longitude bounds halfway between points, all float64; latitude kept in ±90. |
-| `set_time_bounds` | describe | Time bounds: the calendar period of each value (month start to next month start). |
-| `set_time_midpoint` | describe | Move each time value to the midpoint of its bounds. |
-| `set_variable_attributes` | describe | The table's standard_name, long_name, cell_methods and positive; _FillValue 1e20. |
-| `time_mean` | data | Average to the compound name's frequency (daily -> monthly); drops the old time bounds. |
-
-Scopes: `input` expectations about the raw data, checked before any step; `output` what the written file must satisfy, checked after every step; `file` only on the written file, checked when it is reopened.
-
-Kinds: `metadata` leaves the data variable's values alone; `data` may change the values, and stays lazy; `describe` leaves the values alone and describes the final result; belongs at the end.
-
-## Checks
 
 ### bounds_shape_valid
 
@@ -297,6 +380,24 @@ A coordinate with requested levels (plev19) has exactly those values, in that or
 - source: `src/toypycmor/checks/output.py`
 
 ## Steps
+
+Kinds: `metadata` leaves the data variable's values alone; `data` may change the values, and stays lazy; `describe` leaves the values alone and describes the final result; belongs at the end.
+
+| Step | Kind | What it does |
+|------|------|--------------|
+| `convert_units` | data | Convert the output variable to the table's units, spelled as the table spells them. |
+| `deaccumulate` | data | Divide an amount accumulated over the period by its length in seconds: a rate. |
+| `linear_combination` | data | Output = sum of factor × input; the inputs are dropped. |
+| `rename_to_output` | metadata | Rename an input variable to the output name (2t -> tas). |
+| `scale_by` | data | Multiply or divide the output variable by a constant that has units. |
+| `select_pressure_levels` | data | Keep exactly the table's requested levels (plev19), in its order and units (Pa). |
+| `set_coordinate_attributes` | describe | CF attributes on the coordinates, and the output's 'coordinates' list of scalars. |
+| `set_scalar_coordinates` | describe | Add the table's scalar coordinates (height = 2 m) with their attributes. |
+| `set_spatial_bounds` | describe | Latitude and longitude bounds halfway between points, all float64; latitude kept in ±90. |
+| `set_time_bounds` | describe | Time bounds: the calendar period of each value (month start to next month start). |
+| `set_time_midpoint` | describe | Move each time value to the midpoint of its bounds. |
+| `set_variable_attributes` | describe | The table's standard_name, long_name, cell_methods and positive; _FillValue 1e20. |
+| `time_mean` | data | Average to the compound name's frequency (daily -> monthly); drops the old time bounds. |
 
 ### convert_units
 

@@ -101,65 +101,109 @@ class RuleError(ValueError):
 @dataclass(frozen=True)
 class _RuleSetFile:
     grid: Any = None
+    """The default grid of every rule (keys under ``grid``); a rule may set its own on top.
+    Needed unless every rule has its own."""
     input_pattern: str | None = None
+    """Regular expression for input file names; ``{variable}`` stands for the input's variable
+    name. An input may give its own ``pattern``."""
     fragments: Any = None
+    """Named step lists, name to list of steps; a rule includes one with ``use: name``."""
     rules: Any = None
+    """The rules, rule name to rule (keys under ``rules.<name>``)."""
 
 
 @dataclass(frozen=True)
 class _ModelSection:
     accumulation_period: str | None = None
+    """How long the model accumulates radiation and precipitation before each output: the time
+    step times the output frequency (``1 hour``). ``deaccumulate`` divides by it."""
     finished_config: str | None = None
+    """The run's esm-tools ``finished_config.yaml``, relative to the run file. ``diagnose`` and
+    ``cmorize`` warn when its period disagrees with ``accumulation_period``."""
 
 
 @dataclass(frozen=True)
 class _InputSection:
     directory: str
+    """Folder of the model's output files, relative to the run file."""
     years: tuple[int, ...] | None = None
+    """First and last year to read, ``[2000, 2009]``. Default: every time step in the files;
+    years the files don't have are an error."""
     units: str | None = None
+    """The model's units table as ``module:name`` (``awiesm3.units:XIOS``): units for variables
+    whose files have none. Never replaces units a file has."""
 
 
 @dataclass(frozen=True)
 class _OutputSection:
     root: str
+    """Folder the CMIP7 directory tree is written under, relative to the run file."""
     time_units: str | None = None
+    """Units of the output time axis. Default ``days since 1850-01-01``."""
 
 
 @dataclass(frozen=True)
 class _RunFile:
     identity: OutputIdentity
+    """Who and what made the output, the same for every rule of the run (keys under
+    ``identity``)."""
     model: _ModelSection | None = None
+    """How the model wrote its output (keys under ``model``)."""
     input: _InputSection | None = None
+    """Where the input files are (keys under ``input``). Needed by ``diagnose`` and ``cmorize``."""
     output: _OutputSection | None = None
+    """Where the CMIP7 files go (keys under ``output``). Needed by ``cmorize``."""
     rule_set: str | None = None
+    """The rule set file, relative to the run file. Or leave it out and write the rule set's keys
+    (``grid``, ``input_pattern``, ``fragments``, ``rules``) in the run file; not both."""
     select: tuple[str, ...] | None = None
+    """The rules to run when the command line names none. Default: all of them."""
     grid: Any = None  # the rule set's keys, when it is written inline
+    """As in the rule set, when it is written in the run file."""
     input_pattern: str | None = None
+    """As in the rule set, when it is written in the run file."""
     fragments: Any = None
+    """As in the rule set, when it is written in the run file."""
     rules: Any = None
+    """As in the rule set, when it is written in the run file."""
 
 
 @dataclass(frozen=True)
 class _RuleEntry:
     compound_name: str
+    """The CMIP7 compound name, ``atmos.tas.tavg-h2m-hxy-u.mon.glb``. Its table entry gives the
+    units, attributes and dimensions of the output."""
     inputs: Any
+    """The named inputs: name to the units the rule expects (``{tisr: J m-2}``), name to an input
+    entry (keys under ``rules.<name>.inputs.<input>``), or a list of names."""
     steps: Any
+    """The steps, in order. Each is a built-in step's name, a model step as ``module:function``,
+    ``{name: parameters}`` for a step with parameters, or ``{use: fragment}``."""
     grid: Any = None
+    """Grid keys for this rule, on top of the rule set's ``grid``."""
     processing: Processing | None = None
+    """Processing choices (keys under ``rules.<name>.processing``)."""
 
 
 @dataclass(frozen=True)
 class _GridSection:
     label: str
+    """The CMIP7 grid label, ``g271``; checked against the vocabularies."""
     type: str = "regular"
+    """Only ``regular`` (latitude and longitude) is supported."""
     description: str = ""
+    """Free text, written to the file's ``grid`` attribute."""
 
 
 @dataclass(frozen=True)
 class _InputEntry:
     units: str | None = None
+    """The units the rule expects the raw data in; a file in other units is refused."""
     pattern: str | None = None
+    """Regular expression for this input's file names, instead of the rule set's
+    ``input_pattern``."""
     variable: str | None = None
+    """The variable's name in the files, when it differs from the input's name."""
 
 
 def _read(path: Path, what: str) -> dict[str, Any]:
