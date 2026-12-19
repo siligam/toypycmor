@@ -27,6 +27,26 @@ def _freeze(value: Any) -> Any:
     return value
 
 
+def periods(years: tuple[int, int], per_file: int | None) -> list[tuple[int, int]]:
+    """Split the years ``(first, last)`` into the periods that get one file each.
+
+    Periods start at multiples of ``per_file`` (the calendar), so a run from 1855 with 10 years per
+    file gives 1855-1859, 1860-1869, ... and ends with a shorter piece. ``None`` means one period.
+    """
+    first, last = years
+    if per_file is None:
+        return [(first, last)]
+    if per_file < 1:
+        raise ValueError(f"years per file must be a positive integer, got {per_file}")
+    result = []
+    start = first
+    while start <= last:
+        end = min((start // per_file + 1) * per_file - 1, last)
+        result.append((start, end))
+        start = end + 1
+    return result
+
+
 @dataclass(frozen=True)
 class StepCall:
     """One entry of a rule's step list: a step name and its parameters, not yet checked.
@@ -114,5 +134,7 @@ class RunConfig:
     time_stamps: str | None = None
     """Where in its period a time value sits (start, middle, end), for files without bounds."""
     output_root: Path | None = None
+    years_per_file: int | None = None
+    """Years in each output file; ``None``: one file for the run's years. See ``periods``."""
     time_units: str = "days since 1850-01-01"
     source: Path | None = None

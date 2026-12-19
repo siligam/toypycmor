@@ -36,6 +36,7 @@ where the files are. It names its rule set, or holds the rule set itself::
     output:                           # optional here, required to run
       root: cmorized                  # relative to the run file
       time_units: days since 1850-01-01   # optional
+      years_per_file: 10              # optional: one file per 10 years, from multiples of 10
     rule_set: rules.yaml              # relative to the run file; or write the rule set inline
     select: [tas, rsut]               # optional: the rules to run when none are named
 
@@ -155,6 +156,10 @@ class _OutputSection:
     """Folder the CMIP7 directory tree is written under, relative to the run file."""
     time_units: str | None = None
     """Units of the output time axis. Default ``days since 1850-01-01``."""
+    years_per_file: int | None = None
+    """Years in each output file, a positive integer. Files start at multiples of it (10: 1850-1859,
+    1860-1869, ...; the first and last may be shorter). Default: one file for the run's years.
+    Needs known years (``input.years`` or ``model.finished_config``)."""
 
 
 @dataclass(frozen=True)
@@ -574,9 +579,13 @@ def load_run(path: str | Path) -> RunConfig:
             message = f"expected 'module:name' of a units table, got {units_table!r}"
             _problem(problems, "input.units", message)
     output: _OutputSection | None = found.get("output")
+    if output is not None and output.years_per_file is not None and output.years_per_file < 1:
+        message = f"expected a positive integer, got {output.years_per_file}"
+        _problem(problems, "output.years_per_file", message)
     if problems:
         raise RuleError(f"run file {path}", problems)
     assert identity is not None
+    years_per_file = output.years_per_file if output else None
     return RunConfig(
         identity,
         model=model,
@@ -588,6 +597,7 @@ def load_run(path: str | Path) -> RunConfig:
         units_table=units_table,
         time_stamps=inputs.time_stamps if inputs else None,
         output_root=path.parent / output.root if output else None,
+        years_per_file=years_per_file,
         time_units=(output.time_units if output else None) or RunConfig.time_units,
         source=path,
     )

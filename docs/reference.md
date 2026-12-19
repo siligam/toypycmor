@@ -62,6 +62,7 @@ and every problem in a file is reported at once, with the path of its key.
 |-----|------|---------|------------|
 | `root` | str | **required** | Folder the CMIP7 directory tree is written under, relative to the run file. |
 | `time_units` | str | - | Units of the output time axis. Default `days since 1850-01-01`. |
+| `years_per_file` | int | - | Years in each output file, a positive integer. Files start at multiples of it (10: 1850-1859, 1860-1869, ...; the first and last may be shorter). Default: one file for the run's years. Needs known years (`input.years` or `model.finished_config`). |
 
 ## Rule set
 
