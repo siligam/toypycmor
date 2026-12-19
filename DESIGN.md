@@ -265,7 +265,7 @@ def linear_combination(ds, contract, params): ...
   `set_coordinate_attributes`, `set_variable_attributes`.
 - A step refuses what it can't do honestly: `time_mean` refuses incomplete periods (24 of 29 February days) and
   input that isn't finer than the target. Its means weight each step by its period's length (a yearly mean of
-  monthly means counts January 31 days, February 28), which a plain `resample().mean()` doesn't; `select_pressure_levels` names missing levels instead of interpolating.
+  monthly means counts January 31 days, February 28), which a plain resampled mean doesn't; `select_pressure_levels` names missing levels instead of interpolating.
 
 ## Validation, before any data is read
 
