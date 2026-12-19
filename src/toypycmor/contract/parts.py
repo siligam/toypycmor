@@ -110,9 +110,14 @@ class InputSpec(Mapping[str, Input]):
         return hash(tuple(self._items.values()))
 
 
+GRID_TYPES = ("regular", "unstructured")
+
+
 @dataclass(frozen=True)
 class Grid:
-    """The output grid. Only ``regular`` (1-D latitude and longitude) for now.
+    """The output grid: ``regular`` (1-D latitude and longitude dimensions) or ``unstructured``
+    (one cell index dimension ``i``, with latitude, longitude and their cell vertices on it, as
+    CMOR writes native grids such as OpenIFS's reduced Gaussian one).
 
     ``auxiliary`` keeps a place for files a step would need (mesh, weights, areacella), to be
     opened at the edge and handed to steps. Not used yet: nothing reads it.
@@ -124,8 +129,8 @@ class Grid:
     auxiliary: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
 
     def __post_init__(self) -> None:
-        if self.type != "regular":
-            raise ValueError(f"grid type {self.type!r} is not supported yet; only 'regular'")
+        if self.type not in GRID_TYPES:
+            raise ValueError(f"grid type {self.type!r}; known: {', '.join(GRID_TYPES)}")
         object.__setattr__(self, "auxiliary", MappingProxyType(dict(self.auxiliary)))
 
     def __hash__(self) -> int:

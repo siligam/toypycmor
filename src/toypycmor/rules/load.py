@@ -72,6 +72,7 @@ import yaml
 
 from toypycmor import schema
 from toypycmor.contract import (
+    GRID_TYPES,
     CompoundName,
     CompoundNameError,
     Grid,
@@ -214,7 +215,9 @@ class _GridSection:
     label: str
     """The CMIP7 grid label, ``g271``; checked against the vocabularies."""
     type: str = "regular"
-    """Only ``regular`` (latitude and longitude) is supported."""
+    """``regular`` (latitude and longitude dimensions) or ``unstructured`` (one cell index
+    ``i`` with latitude, longitude and cell vertices on it); checked against the type the
+    vocabularies register for the label."""
     description: str = ""
     """Free text, written to the file's ``grid`` attribute."""
 
@@ -310,12 +313,12 @@ def _grid(default: Mapping | None, own: Any, where: str, problems: list[str]) ->
     section = schema.parse(_GridSection, merged, where, problems)
     if section is None:
         return None
-    if section.type != "regular":
+    if section.type not in GRID_TYPES:
         _problem(
-            problems, _path(where, "type"), f"{section.type!r} is not supported yet; only 'regular'"
+            problems, _path(where, "type"), f"{section.type!r}; known: {', '.join(GRID_TYPES)}"
         )
         return None
-    return Grid(label=section.label, description=section.description)
+    return Grid(label=section.label, type=section.type, description=section.description)
 
 
 def _variable(text: str | None, where: str, problems: list[str]) -> VariableSpec | None:

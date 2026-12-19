@@ -137,8 +137,8 @@ def test_input_pattern_template(tmp_path):
         (("grid: {label: g271}\n", ""), "rules.tas.grid: missing (set it on the rule"),
         (("{label: g271}", "{description: x}"), "rules.tas.grid.label: missing"),
         (
-            ("{label: g271}", "{label: g271, type: unstructured}"),
-            "rules.tas.grid.type: 'unstructured'",
+            ("{label: g271}", "{label: g271, type: curvilinear}"),
+            "rules.tas.grid.type: 'curvilinear'; known: regular, unstructured",
         ),
         (
             ("atmos.tas.tavg-h2m-hxy-u.mon.glb", "Amon.tas"),

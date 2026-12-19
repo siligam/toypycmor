@@ -12,8 +12,9 @@ from typing import Any
 import numpy as np
 import xarray as xr
 
+from toypycmor.checks.output import VERTICES
 from toypycmor.checks.roles import bounds_variable, output_variable, time_coordinate
-from toypycmor.contract import Axis, Contract
+from toypycmor.contract import CELL_AXIS, Axis, Contract
 from toypycmor.contract.cell_methods import input_time_method, time_method
 from toypycmor.contract.variable import APPROX_INTERVAL_DAYS
 from toypycmor.infer_freq import infer_frequency
@@ -52,13 +53,16 @@ def _input_problems(field: str, input_name: str, contract: Contract) -> list[str
     return [f"{field}: {input_name!r} is not an input of this rule (inputs: {known})"]
 
 
-def _axis_attributes(axis: Axis) -> dict[str, str]:
-    attrs = {"standard_name": axis.standard_name, "long_name": axis.long_name, "axis": axis.axis}
+def _axis_attributes(axis: Axis, auxiliary: bool = False) -> dict[str, str]:
+    """CF attributes of a coordinate; an auxiliary one (latitude on ``i``) gets no ``axis``."""
+    attrs = {"standard_name": axis.standard_name, "long_name": axis.long_name}
+    if not auxiliary:
+        attrs["axis"] = axis.axis
     if axis.positive:
         attrs["positive"] = axis.positive
     if not axis.is_time:
         attrs["units"] = axis.units
-    return attrs
+    return {k: v for k, v in attrs.items() if v}  # the cell index i has no standard_name, axis
 
 
 # --- names and values -------------------------------------------------------------------
@@ -430,10 +434,14 @@ def set_spatial_bounds(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
 
     float32 coordinates (XIOS writes them) are read as the decimals they print as (0.45, not
     0.44999998807907104), so the bounds of a 0.9 degree grid are 0 and 360, not -3e-08 and
-    359.99998.
+    359.99998. On an unstructured grid the cell vertices can't be inferred from the centres:
+    they must come with the input (XIOS ``bounds_lat``); this makes them float64 and names
+    them ``vertices_latitude`` and ``vertices_longitude``.
     """
-    for axis in contract.variable.dimension_axes:
-        if axis.axis not in ("X", "Y") or not axis.must_have_bounds:
+    if contract.unstructured:
+        return _cell_vertices(ds, contract)
+    for axis in contract.horizontal_axes:
+        if not axis.must_have_bounds:
             continue
         name = axis.out_name
         if name not in ds.coords:
@@ -450,6 +458,33 @@ def set_spatial_bounds(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
             ds = ds.drop_vars(old)
         coord = ds[name].copy(data=values).assign_attrs(bounds=bnds)
         ds = ds.assign_coords({name: coord}).assign({bnds: ((name, "bnds"), bounds)})
+    return ds
+
+
+def _cell_vertices(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
+    cell = CELL_AXIS.out_name
+    for axis in contract.horizontal_axes:
+        name = axis.out_name
+        if name not in ds.coords:
+            raise StepError(f"no coordinate {name!r}")
+        if ds[name].dims != (cell,):
+            raise StepError(f"{name}: dimensions {ds[name].dims}, expected ({cell!r},)")
+        old = bounds_variable(ds, name)
+        if old is None:
+            raise StepError(
+                f"{name}: no cell vertices (its 'bounds' attribute names none); on an "
+                "unstructured grid they must come with the input"
+            )
+        if ds[old].ndim != 2 or ds[old].dims[0] != cell:
+            raise StepError(f"{old}: dimensions {ds[old].dims}, expected ({cell!r}, vertices)")
+        vertices = ds[old].dims[1]
+        bnds = contract.horizontal_bounds_name(axis)
+        values = _float64(ds[old].values)
+        ds = ds.drop_vars(old)
+        coord = ds[name].copy(data=_float64(ds[name].values)).assign_attrs(bounds=bnds)
+        ds = ds.assign_coords({name: coord}).assign({bnds: ((cell, vertices), values)})
+        if vertices != VERTICES:
+            ds = ds.rename_dims({vertices: VERTICES})
     return ds
 
 
@@ -515,20 +550,24 @@ def set_scalar_coordinates(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
     kind="describe",
 )
 def set_coordinate_attributes(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
-    """CF attributes on the coordinates, and the output's 'coordinates' list of scalars.
+    """CF attributes on the coordinates, and the output's 'coordinates' list of scalars (and,
+    on an unstructured grid, of latitude and longitude).
 
-    A 'coordinates' value read from the input (XIOS writes 'time_centered') is replaced.
+    A 'coordinates' value read from the input (XIOS writes 'time_centered lat lon') is replaced.
     """
-    for axis in contract.variable.dimension_axes:
+    auxiliary = contract.horizontal_axes if contract.unstructured else ()
+    for axis, aux in [(a, False) for a in contract.dimension_axes] + [(a, True) for a in auxiliary]:
         if axis.out_name in ds.coords:
             coord = ds[axis.out_name]
-            ds = ds.assign_coords({axis.out_name: coord.assign_attrs(_axis_attributes(axis))})
+            attrs = _axis_attributes(axis, auxiliary=aux)
+            ds = ds.assign_coords({axis.out_name: coord.assign_attrs(attrs)})
     name = _output(ds, contract)
     da = ds[name]
     attrs = {k: v for k, v in da.attrs.items() if k != "coordinates"}
-    scalars = [a.out_name for a in contract.variable.scalar_axes if a.out_name in ds.coords]
-    if scalars:
-        attrs["coordinates"] = " ".join(scalars)
+    listed = [a.out_name for a in contract.variable.scalar_axes] + [a.out_name for a in auxiliary]
+    present = [n for n in listed if n in ds.coords]
+    if present:
+        attrs["coordinates"] = " ".join(present)
     new = da.copy(deep=False)
     new.attrs = attrs
     new.encoding = {k: v for k, v in da.encoding.items() if k != "coordinates"}

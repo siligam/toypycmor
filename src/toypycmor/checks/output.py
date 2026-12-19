@@ -31,6 +31,7 @@ from toypycmor.timeaxis import midpoints
 from toypycmor.units import UnitsError, same_units
 
 PASS, FAIL, NA = Status.PASS, Status.FAIL, Status.NA
+VERTICES = "vertices"  # the dimension of cell vertices (esgvoc grid_axis)
 
 
 def _has_time_bounds(contract: Contract) -> bool:
@@ -47,9 +48,7 @@ def _has_levels(contract: Contract) -> bool:
 
 
 def _has_spatial_bounds(contract: Contract) -> bool:
-    return any(
-        a.axis in ("X", "Y") and a.must_have_bounds for a in contract.variable.dimension_axes
-    )
+    return any(a.must_have_bounds for a in contract.horizontal_axes)
 
 
 def _has_time_method(contract: Contract) -> bool:
@@ -81,7 +80,12 @@ def _axis_attrs(axis: Axis) -> dict[str, str]:
     expected = {"standard_name": axis.standard_name, "axis": axis.axis}
     if axis.positive:
         expected["positive"] = axis.positive
-    return expected
+    return {k: v for k, v in expected.items() if v}  # the cell index i has neither
+
+
+def _auxiliary_axes(contract: Contract) -> tuple[Axis, ...]:
+    """Latitude and longitude when they are auxiliary coordinates (unstructured grid)."""
+    return contract.horizontal_axes if contract.unstructured else ()
 
 
 @check("output_present")
@@ -202,8 +206,9 @@ def fill_value_set(ds: xr.Dataset, contract: Contract) -> CheckResult:
 
 @check("dimensions_correct")
 def dimensions_correct(ds: xr.Dataset, contract: Contract) -> CheckResult:
-    """The output role's dimensions are the table's, in CF order (time, level, lat, lon)."""
-    want = tuple(a.out_name for a in contract.variable.dimension_axes)
+    """The output role's dimensions are the table's, in CF order (time, level, lat, lon; on an
+    unstructured grid time, level, i)."""
+    want = tuple(a.out_name for a in contract.dimension_axes)
     var = output_variable(ds, contract)
     if var is None:
         return CheckResult(
@@ -217,8 +222,12 @@ def dimensions_correct(ds: xr.Dataset, contract: Contract) -> CheckResult:
 
 @check("coordinate_attrs_correct")
 def coordinate_attrs_correct(ds: xr.Dataset, contract: Contract) -> CheckResult:
-    """Each dimension coordinate exists with the table's standard_name, units, axis, positive."""
-    axes = contract.variable.dimension_axes
+    """Each dimension coordinate exists with the table's standard_name, units, axis, positive.
+
+    On an unstructured grid latitude and longitude are auxiliary coordinates on ``i``: they need
+    standard_name and units (no axis), and the output's 'coordinates' attribute names them.
+    """
+    axes = contract.dimension_axes
     problems: list[str] = []
     for axis in axes:
         name = axis.out_name
@@ -235,7 +244,21 @@ def coordinate_attrs_correct(ds: xr.Dataset, contract: Contract) -> CheckResult:
         elif coord.attrs.get("units") != axis.units:
             found.append(f"units={coord.attrs.get('units')!r} (expected {axis.units!r})")
         problems.extend(f"{name}: {p}" for p in found)
-    subject = ", ".join(a.out_name for a in axes)
+    auxiliary = _auxiliary_axes(contract)
+    for axis in auxiliary:
+        name = axis.out_name
+        if name not in ds.coords:
+            problems.append(f"no auxiliary coordinate {name!r}")
+            continue
+        expected = {"standard_name": axis.standard_name, "units": axis.units}
+        problems.extend(f"{name}: {p}" for p in _attr_problems(ds.coords[name].attrs, expected))
+    var = output_variable(ds, contract)
+    if auxiliary and var is not None:
+        listed = (coordinates_attribute(ds[var]) or "").split()
+        missing = [a.out_name for a in auxiliary if a.out_name not in listed]
+        if missing:
+            problems.append(f"{var}: 'coordinates' doesn't name {missing}")
+    subject = ", ".join(a.out_name for a in (*axes, *auxiliary))
     return _result("coordinate_attrs_correct", problems, subject)
 
 
@@ -268,7 +291,7 @@ def scalar_coordinates_correct(ds: xr.Dataset, contract: Contract) -> CheckResul
 def coordinate_values_in_range(ds: xr.Dataset, contract: Contract) -> CheckResult:
     """Coordinate values lie within the table's valid_min/valid_max (lat -90..90, lon 0..360)."""
     checked, problems = [], []
-    for axis in contract.variable.dimension_axes:
+    for axis in (*contract.dimension_axes, *_auxiliary_axes(contract)):
         if axis.valid_min is None and axis.valid_max is None:
             continue
         if axis.out_name not in ds.coords:
@@ -292,7 +315,7 @@ def coordinate_values_in_range(ds: xr.Dataset, contract: Contract) -> CheckResul
 def coordinates_monotonic(ds: xr.Dataset, contract: Contract) -> CheckResult:
     """Coordinates are strictly monotonic in the table's stored_direction (wcrp VAR005)."""
     checked, problems = [], []
-    for axis in contract.variable.dimension_axes:
+    for axis in contract.dimension_axes:
         if axis.stored_direction not in ("increasing", "decreasing"):
             continue
         if axis.out_name not in ds.coords:
@@ -386,10 +409,9 @@ def time_midpoint_correct(ds: xr.Dataset, contract: Contract) -> CheckResult:
 
 @check("spatial_bounds_present", applies=_has_spatial_bounds)
 def spatial_bounds_present(ds: xr.Dataset, contract: Contract) -> CheckResult:
-    """Latitude and longitude have float64 bounds variables, when the table requires bounds."""
-    axes = [
-        a for a in contract.variable.dimension_axes if a.axis in ("X", "Y") and a.must_have_bounds
-    ]
+    """Latitude and longitude have float64 bounds variables, when the table requires bounds
+    (on an unstructured grid: their cell vertices, ``vertices_latitude``)."""
+    axes = [a for a in contract.horizontal_axes if a.must_have_bounds]
     if not axes:
         return CheckResult("spatial_bounds_present", NA, message="no horizontal bounds required")
     problems = []
@@ -419,7 +441,8 @@ def _bounded_coordinates(ds: xr.Dataset) -> list[tuple[str, str]]:
 
 @check("bounds_shape_valid")
 def bounds_shape_valid(ds: xr.Dataset, contract: Contract) -> CheckResult:
-    """Every bounds variable of a 1-D coordinate has shape (n, 2) (cc-plugin-wcrp VAR004)."""
+    """Every bounds variable of a 1-D coordinate has shape (n, 2) (cc-plugin-wcrp VAR004); cell
+    vertices (last dimension ``vertices``) have shape (n, k), k >= 3."""
     pairs = _bounded_coordinates(ds)
     if not pairs:
         return CheckResult("bounds_shape_valid", NA, message="no bounds variables")
@@ -428,6 +451,15 @@ def bounds_shape_valid(ds: xr.Dataset, contract: Contract) -> CheckResult:
         n = ds[coord].size
         if ds[coord].ndim != 1:
             problems.append(f"{coord}: only 1-D coordinates are supported")
+        elif ds[bnds].ndim == 2 and ds[bnds].dims[-1] == VERTICES:
+            if (
+                ds[bnds].shape[0] != n
+                or ds[bnds].shape[1] < 3
+                or ds[bnds].dims[0] != ds[coord].dims[0]
+            ):
+                problems.append(
+                    f"{bnds}: shape {ds[bnds].shape} on {ds[bnds].dims}, expected ({n}, k >= 3)"
+                )
         elif ds[bnds].shape != (n, 2) or ds[bnds].dims[0] != ds[coord].dims[0]:
             problems.append(f"{bnds}: shape {ds[bnds].shape} on {ds[bnds].dims}, expected ({n}, 2)")
     return _result("bounds_shape_valid", problems, ", ".join(b for _, b in pairs))

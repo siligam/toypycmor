@@ -86,9 +86,10 @@ class TestParts:
         with pytest.raises(ValueError, match="at least one"):
             InputSpec([])
 
-    def test_only_regular_grids(self):
-        with pytest.raises(ValueError, match="only 'regular'"):
-            Grid(label="gn", type="unstructured")
+    def test_grid_types(self):
+        assert Grid(label="g235", type="unstructured").type == "unstructured"
+        with pytest.raises(ValueError, match="known: regular, unstructured"):
+            Grid(label="g229", type="curvilinear")
 
     def test_contract_is_hashable(self, tas_contract):
         assert hash(tas_contract) == hash(tas_contract)

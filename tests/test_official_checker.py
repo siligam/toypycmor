@@ -9,7 +9,7 @@ Informational findings (an optional ``comment``) are not tracked.
 import re
 
 import pytest
-from conftest import IDENTITY, MODEL, RULES, XIOS_PLEV_HPA, XiosFiles
+from conftest import G235_CELLS, IDENTITY, MODEL, RULES, XIOS_PLEV_HPA, XiosFiles, load_native_rule
 
 from toypycmor import cv
 from toypycmor.cmorize import cmorize
@@ -74,8 +74,27 @@ def written(tmp_path_factory) -> dict[str, dict[str, list[str]]]:
     return _write_and_check(tmp_path_factory)
 
 
+def _native(base) -> dict[str, list[str]]:
+    """Daily maximum on the native grid (g235), with as many cells as g235 registers."""
+    inputs = XiosFiles(base / "outdata")
+    inputs.directory.mkdir()
+    inputs(
+        "atmos_day_minmax_tasmax",
+        {"tasmax": "K"},
+        years=range(2000, 2001),
+        daily=True,
+        cells=G235_CELLS,
+        operation="maximum",
+        ranges={"tasmax": (220.0, 320.0)},
+    )
+    run = RunConfig(IDENTITY, model=MODEL, input_dir=inputs.directory, output_root=base / "cmor")
+    path = cmorize(load_native_rule(base), run, version="v20261220")[0].path
+    return findings(path, "tas")
+
+
 def _write_and_check(tmp_path_factory) -> dict[str, dict[str, list[str]]]:
     out = {}
+    out["tasmax"] = _native(tmp_path_factory.mktemp("tasmax"))
     for name, files in FILES.items():
         base = tmp_path_factory.mktemp(name)
         inputs = XiosFiles(base / "outdata")
@@ -95,7 +114,7 @@ def _write_and_check(tmp_path_factory) -> dict[str, dict[str, list[str]]]:
     return out
 
 
-@pytest.mark.parametrize("name", list(FILES))
+@pytest.mark.parametrize("name", [*FILES, "tasmax"])
 def test_only_known_findings(written, name):
     unknown = {k: v for k, v in written[name].items() if k not in KNOWN}
     assert not unknown, f"{name}: the official checker reports new problems: {unknown}"

@@ -56,6 +56,39 @@ def _api() -> Any:
     return ev
 
 
+# How a registered grid_type is laid out in the file, as the official checker reads it
+# (cc-plugin-wcrp mappings/grid_topology.toml): rectilinear -> regular. Curvilinear grids
+# (tripolar, rotated pole) are not supported.
+GRID_LAYOUT = {
+    **dict.fromkeys(
+        (
+            "regular_latitude_longitude",
+            "regular_gaussian",
+            "linear_spectral_gaussian",
+            "quadratic_spectral_gaussian",
+            "spectral_gaussian",
+        ),
+        "regular",
+    ),
+    **dict.fromkeys(
+        (
+            "cubed_sphere",
+            "cubic_octahedral_spectral_reduced_gaussian",
+            "hierarchical_discrete_global_grid",
+            "icosahedral_geodesic",
+            "icosahedral_geodesic_dual",
+            "reduced_gaussian",
+            "spectral_reduced_gaussian",
+            "unstructured_polygonal",
+            "unstructured_quadrilateral",
+            "unstructured_triangular",
+            "yin_yang",
+        ),
+        "unstructured",
+    ),
+}
+
+
 @cache
 def _terms(collection: str) -> dict[str, Any]:
     """Terms of a collection keyed by drs_name (or id when it has none)."""
@@ -169,6 +202,14 @@ def check_contract(contract: Contract) -> list[str]:
     grid = _terms("grid_label").get(contract.grid.label)
     problems += _check_term("grid_label", contract.grid.label, "grid.label")
     if grid is not None:
+        registered = grid.grid_type.id if grid.grid_type else None
+        layout = GRID_LAYOUT.get(registered or "")
+        if layout != contract.grid.type:
+            problems.append(
+                f"grid.type: {contract.grid.type!r}, but {contract.grid.label!r} is registered as "
+                f"{registered!r}"
+                + (f", written as {layout!r}" if layout else ", which toypycmor can't write")
+            )
         region = grid.region.drs_name if grid.region else None
         if region != cn.region:
             problems.append(

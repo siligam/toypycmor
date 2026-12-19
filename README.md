@@ -76,7 +76,8 @@ The order is always the one you wrote: toypycmor gives advice, it never reorders
 
 ## What it does not do
 
-- Regular grids only. No unstructured grids (FESOM) and no GRIB input.
+- Regular grids, and unstructured atmosphere grids whose cell vertices come with the input (OpenIFS's
+  native reduced Gaussian grid, `g235`, as XIOS writes it). No ocean meshes (FESOM), no remapping, no GRIB input.
 - It doesn't check that the data is on the grid its label names (only that the label is a CMIP7
   term for the right region); the official checker does.
 - One output file per rule for the whole run, unless the run file sets `output.years_per_file`:
@@ -103,7 +104,7 @@ out of date or wrong in places; corrections are welcome (open an issue).
 | **Expectations about the input** | Checked inside the model-specific transform (for example the expected units). | Input checks that stop the run. A units hint fills in missing units and never overwrites what the file says. |
 | **Execution** | By default, steps run as Prefect tasks on a Dask cluster; cluster handling lives in the core. | Lazy Dask arrays in your own process or cluster, no orchestration. Chunk hints in `diagnose`. |
 | **Model-specific code** | Inside the core package (FESOM, AWI-ESM3 LR); the plugin mechanism adds CLI commands. | A step is a `module:function` that can live outside the core, like `examples/awiesm3`. |
-| **Scale** | In production: hundreds of rules, several models. | Three rules from AWI's plus a test rule (and 29 converted from pycmor, run by hand), one model, one grid type. |
+| **Scale** | In production: hundreds of rules, several models. | Three rules from AWI's plus a test rule (and 29 converted from pycmor, run by hand), one model, a regular and a native grid. |
 
 What looks most useful to carry over, one piece at a time, is a compliance-style check that runs
 on any dataset, and steps that declare what they need and provide. Neither needs a rewrite. The

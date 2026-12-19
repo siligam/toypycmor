@@ -249,7 +249,15 @@ def _open(
                 f"input {spec.name!r}: {time} names bounds {bounds!r}, not in {files[0].name}"
             )
         keep.append(bounds)  # kept for the gap check, dropped after it
-    ds = ds[keep]
+    # Cell bounds of the other coordinates (XIOS bounds_lat on a native grid: the vertices,
+    # which can't be inferred from the cell centres), as coordinates: open_input keeps only
+    # the input's data variable.
+    cell_bounds = []
+    for name in sorted(str(c) for c in ds[spec.variable].coords):
+        found = ds[name].attrs.get("bounds") or ds[name].encoding.get("bounds")
+        if name != time and found in ds.data_vars:
+            cell_bounds.append(found)
+    ds = ds[keep + cell_bounds].set_coords(cell_bounds)
     if time is not None and bounds is None and time_stamps != "instant":
         ds = _place_stamps(ds, time, spec.name, time_stamps, period)
     if "units" not in ds[spec.variable].attrs and spec.variable in units:

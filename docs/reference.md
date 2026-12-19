@@ -83,7 +83,7 @@ same keys written in the run file. Step parameters are listed with each step und
 | Key | Type | Default | What it is |
 |-----|------|---------|------------|
 | `label` | str | **required** | The CMIP7 grid label, `g271`; checked against the vocabularies. |
-| `type` | str | `regular` | Only `regular` (latitude and longitude) is supported. |
+| `type` | str | `regular` | `regular` (latitude and longitude dimensions) or `unstructured` (one cell index `i` with latitude, longitude and cell vertices on it); checked against the type the vocabularies register for the label. |
 | `description` | str | empty | Free text, written to the file's `grid` attribute. |
 
 ### `rules.<name>`
@@ -117,13 +117,13 @@ Scopes: `input` expectations about the raw data, checked before any step; `outpu
 
 | Check | Scope | Passes when |
 |-------|-------|-------------|
-| `bounds_shape_valid` | output | Every bounds variable of a 1-D coordinate has shape (n, 2) (cc-plugin-wcrp VAR004). |
+| `bounds_shape_valid` | output | Every bounds variable of a 1-D coordinate has shape (n, 2) (cc-plugin-wcrp VAR004); cell |
 | `bounds_values_consistent` | output | Each coordinate value lies within its own bounds (cc-plugin-wcrp VAR012). |
 | `coordinate_attrs_correct` | output | Each dimension coordinate exists with the table's standard_name, units, axis, positive. |
 | `coordinate_values_in_range` | output | Coordinate values lie within the table's valid_min/valid_max (lat -90..90, lon 0..360). |
 | `coordinates_attr_consistent` | output | The output variable's 'coordinates' attribute names only variables that exist. |
 | `coordinates_monotonic` | output | Coordinates are strictly monotonic in the table's stored_direction (wcrp VAR005). |
-| `dimensions_correct` | output | The output role's dimensions are the table's, in CF order (time, level, lat, lon). |
+| `dimensions_correct` | output | The output role's dimensions are the table's, in CF order (time, level, lat, lon; on an |
 | `fill_value_set` | output | The output variable's _FillValue and missing_value are both the table's missing value |
 | `frequency_matches` | output | The time axis is regular, without gaps or duplicates, at the compound name's frequency. |
 | `global_attributes_match` | file | The global attributes describe this contract (valid terms can still be the wrong ones). |
@@ -132,7 +132,7 @@ Scopes: `input` expectations about the raw data, checked before any step; `outpu
 | `inputs_present` | input | Every named input's variable is in the raw data. |
 | `output_present` | output | The output variable exists under its CMOR name. |
 | `scalar_coordinates_correct` | output | Scalar coordinates (height 2 m) exist with the table's value and attributes. |
-| `spatial_bounds_present` | output | Latitude and longitude have float64 bounds variables, when the table requires bounds. |
+| `spatial_bounds_present` | output | Latitude and longitude have float64 bounds variables, when the table requires bounds |
 | `time_bounds_present` | output | The time coordinate has a CF bounds variable, when the table requires bounds. |
 | `time_method_matches` | output | The output role's values are taken over time as the table says: its ``cell_methods`` |
 | `time_midpoint_correct` | output | Each time value is the midpoint of its bounds. |
@@ -143,7 +143,7 @@ Scopes: `input` expectations about the raw data, checked before any step; `outpu
 
 ### bounds_shape_valid
 
-Every bounds variable of a 1-D coordinate has shape (n, 2) (cc-plugin-wcrp VAR004).
+Every bounds variable of a 1-D coordinate has shape (n, 2) (cc-plugin-wcrp VAR004); cell
 
 - scope: output
 - applies: always
@@ -209,7 +209,7 @@ Coordinates are strictly monotonic in the table's stored_direction (wcrp VAR005)
 
 ### dimensions_correct
 
-The output role's dimensions are the table's, in CF order (time, level, lat, lon).
+The output role's dimensions are the table's, in CF order (time, level, lat, lon; on an
 
 - scope: output
 - applies: always
@@ -308,7 +308,7 @@ Scalar coordinates (height 2 m) exist with the table's value and attributes.
 
 ### spatial_bounds_present
 
-Latitude and longitude have float64 bounds variables, when the table requires bounds.
+Latitude and longitude have float64 bounds variables, when the table requires bounds
 
 - scope: output
 - applies: only when the contract needs it (`_has_spatial_bounds`); otherwise the result is `na`
@@ -406,7 +406,7 @@ Kinds: `metadata` leaves the data variable's values alone; `data` may change the
 | `rename_to_output` | metadata | Rename an input variable to the output name (2t -> tas). |
 | `scale_by` | data | Multiply or divide the output variable by a constant that has units. |
 | `select_pressure_levels` | data | Keep exactly the table's requested levels (plev19), in its order and units (Pa). |
-| `set_coordinate_attributes` | describe | CF attributes on the coordinates, and the output's 'coordinates' list of scalars. |
+| `set_coordinate_attributes` | describe | CF attributes on the coordinates, and the output's 'coordinates' list of scalars (and, |
 | `set_scalar_coordinates` | describe | Add the table's scalar coordinates (height = 2 m) with their attributes. |
 | `set_spatial_bounds` | describe | Latitude and longitude bounds halfway between points, all float64; latitude kept in ±90. |
 | `set_time_bounds` | describe | Time bounds: the calendar period of each value (month start to next month start). |
@@ -487,7 +487,7 @@ Keep exactly the table's requested levels (plev19), in its order and units (Pa).
 
 ### set_coordinate_attributes
 
-CF attributes on the coordinates, and the output's 'coordinates' list of scalars.
+CF attributes on the coordinates, and the output's 'coordinates' list of scalars (and,
 
 - kind: describe
 - requires: `dimensions_correct`, `output_present`, `scalar_coordinates_correct`, `vertical_levels_correct`

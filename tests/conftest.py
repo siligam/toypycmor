@@ -22,7 +22,7 @@ from toypycmor.contract import (
     ParentRun,
     build_contract,
 )
-from toypycmor.rules import load_rule_set, load_run
+from toypycmor.rules import Rule, load_rule, load_rule_set, load_run
 
 MODEL = ModelSetup(accumulation_period="1 hour")  # as examples/awiesm3/run.yaml
 IDENTITY = OutputIdentity(
@@ -178,6 +178,33 @@ RULES = RUN.rules
 FRAGMENTS = load_rule_set(EXAMPLES / "rules.yaml").fragments
 
 
+# A rule on the native OpenIFS grid, as AWI-ESM3 writes atmos_day_minmax_tasmax_* (the example
+# rule set has none yet), with the example rule set's finishing steps.
+NATIVE_RULES = """\
+grid: {label: g235, type: unstructured, description: OpenIFS TCO95 native reduced Gaussian grid}
+input_pattern: 'atmos_day_minmax_{variable}_(?P<first>\\d{4})-(?P<last>\\d{4})\\.nc$'
+fragments:
+  finish: %s
+rules:
+  tasmax:
+    compound_name: atmos.tas.tmax-h2m-hxy-u.day.glb
+    inputs: {tasmax: K}
+    steps:
+      - awiesm3.steps:xios_time
+      - rename_to_output
+      - convert_units
+      - use: finish
+"""
+TASMAX = "atmos.tas.tmax-h2m-hxy-u.day.glb"
+
+
+def load_native_rule(directory: Path) -> Rule:
+    finish = yaml.safe_load((EXAMPLES / "rules.yaml").read_text())["fragments"]["finish"]
+    path = directory / "native-rules.yaml"
+    path.write_text(NATIVE_RULES % finish)
+    return load_rule(path, "tasmax")
+
+
 def write_run(tmp_path, name="run.yaml", **changes):
     """A run file like the example's, with its rules, and with ``changes`` to its top-level keys.
 
@@ -201,12 +228,56 @@ XIOS_PLEV_HPA = np.array(
 )
 
 
+# The native OpenIFS TCO95 grid (g235) has 40320 cells; 240 x 168 quadrilaterals have as many.
+G235_CELLS = (240, 168)
+
+
+def native_grid(nlat: int, nlon: int) -> dict:
+    """Coordinates of an unstructured grid as XIOS writes one: ``nlat * nlon`` quadrilateral
+    cells on a ``cell`` dimension, ``lat``/``lon`` and anticlockwise ``bounds_lat``/
+    ``bounds_lon`` on (cell, nvertex), all float32 (real AWI-ESM3 ``atmos_day_minmax_*``)."""
+    lat_edges = np.linspace(-90.0, 90.0, nlat + 1)
+    lon_edges = np.linspace(0.0, 360.0, nlon + 1)
+    lat, lon = np.meshgrid(
+        (lat_edges[:-1] + lat_edges[1:]) / 2, (lon_edges[:-1] + lon_edges[1:]) / 2, indexing="ij"
+    )
+    south, north = lat_edges[:-1, None], lat_edges[1:, None]
+    west, east = lon_edges[None, :-1], lon_edges[None, 1:]
+    full = np.ones((nlat, nlon))
+    vlat = np.stack([south * full, south * full, north * full, north * full], axis=-1)
+    vlon = np.stack([west * full, east * full, east * full, west * full], axis=-1)
+    n = nlat * nlon
+
+    def f32(values):
+        return values.reshape(n, *values.shape[2:]).astype("float32")
+
+    return {
+        "lat": (
+            "cell",
+            f32(lat),
+            {"standard_name": "latitude", "units": "degrees_north", "bounds": "bounds_lat"},
+        ),
+        "lon": (
+            "cell",
+            f32(lon),
+            {"standard_name": "longitude", "units": "degrees_east", "bounds": "bounds_lon"},
+        ),
+        "bounds_lat": (("cell", "nvertex"), f32(vlat)),
+        "bounds_lon": (("cell", "nvertex"), f32(vlon)),
+    }
+
+
+XIOS_METHOD = {"average": "mean", "maximum": "maximum", "minimum": "minimum"}
+
+
 def xios(
     variables: dict[str, str],
     n_time: int = 24,
     *,
     daily: bool = False,
     levels: np.ndarray | None = None,
+    cells: tuple[int, int] | None = None,
+    operation: str = "average",
     seed: int = 1,
     ranges: dict[str, tuple[float, float]] | None = None,
 ) -> xr.Dataset:
@@ -214,7 +285,9 @@ def xios(
 
     ``time_counter`` plus an identical ``time_centered``, which each variable names in its
     ``coordinates`` encoding (as after reading a file). Monthly midpoints, or daily at noon.
-    ``levels`` (hPa) adds a ``pressure_levels`` dimension, named as XIOS names it. Each variable
+    ``levels`` (hPa) adds a ``pressure_levels`` dimension, named as XIOS names it. ``cells``
+    (nlat, nlon) puts the data on a native grid (``native_grid``) instead of 8 x 16 regular
+    latitudes and longitudes. ``operation`` is XIOS's (``average``, ``maximum``). Each variable
     says how it was taken over time, as XIOS writes it (``cell_methods: time: mean (interval:
     6 h)``, ``online_operation: average``, ``interval_operation``, ``interval_write``; real
     AWI-ESM3 output). Values are
@@ -227,26 +300,33 @@ def xios(
         time, _ = monthly_time(n_time)
     lat, _ = _centers_and_bounds(-90.0, 90.0, 8)
     lon, _ = _centers_and_bounds(0.0, 360.0, 16)
-    dims: tuple[str, ...] = ("time_counter", "lat", "lon")
+    horizontal: tuple[str, ...] = ("lat", "lon")
     coords: dict = {"time_counter": time, "lat": lat, "lon": lon}
+    grid_vars: dict = {}
+    if cells is not None:
+        horizontal = ("cell",)
+        grid = native_grid(*cells)
+        coords = {"time_counter": time, "lat": grid.pop("lat"), "lon": grid.pop("lon")}
+        grid_vars = grid
+    dims: tuple[str, ...] = ("time_counter", *horizontal)
     if levels is not None:
-        dims = ("time_counter", "pressure_levels", "lat", "lon")
+        dims = ("time_counter", "pressure_levels", *horizontal)
         coords["pressure_levels"] = ("pressure_levels", levels, {"units": "hPa"})
     coords["time_centered"] = ("time_counter", time)
-    ds = xr.Dataset(coords=coords)
+    ds = xr.Dataset(grid_vars, coords=coords)
     shape = tuple(ds.sizes[d] for d in dims)
     rng = np.random.default_rng(seed)
     for name, units in variables.items():
         attrs = {} if units is None else {"units": units}  # None: a file without units
         attrs |= {
-            "online_operation": "average",
-            "cell_methods": "time: mean (interval: 6 h)",
+            "online_operation": operation,
+            "cell_methods": f"time: {XIOS_METHOD[operation]} (interval: 6 h)",
             "interval_operation": "6 h",
             "interval_write": "1 d" if daily else "1 month",
         }
         low, high = (ranges or {}).get(name, (0.0, 100.0))
         ds[name] = (dims, (low + (high - low) * rng.random(shape)).astype("float32"), attrs)
-        ds[name].encoding["coordinates"] = "time_centered"
+        ds[name].encoding["coordinates"] = "time_centered" + (" lat lon" if cells else "")
     return ds
 
 
@@ -263,6 +343,8 @@ def write_xios(
     *,
     daily: bool = False,
     levels: np.ndarray | None = None,
+    cells: tuple[int, int] | None = None,
+    operation: str = "average",
     drop: tuple[str, ...] = (),
     seed: int = 1,
     ranges: dict[str, tuple[float, float]] | None = None,
@@ -281,7 +363,16 @@ def write_xios(
         )
     else:
         n = 12 * len(years)
-    full = xios(variables, n, daily=daily, levels=levels, seed=seed, ranges=ranges)
+    full = xios(
+        variables,
+        n,
+        daily=daily,
+        levels=levels,
+        cells=cells,
+        operation=operation,
+        seed=seed,
+        ranges=ranges,
+    )
     full = full.assign_coords(
         time_counter=full["time_counter"]
         + (np.datetime64(f"{years[0]}-01-01") - np.datetime64("2000-01-01"))

@@ -124,7 +124,7 @@ Built by `build_contract(rule, run)` from five small frozen parts:
 | `VariableSpec` | compound name + vendored cmip7-cmor-tables | out_name, branded name, units, standard_name, cell_methods, dimensions, coordinate values, frequency, region, realm |
 | `OutputIdentity` | run file, checked with esgvoc | activity, source, experiment, variant, institution, license, ... |
 | `InputSpec` | the rule | named inputs: variable, file pattern, expected units |
-| `Grid` | the rule | grid label, grid type (`regular` for now), description; an `auxiliary` field that nothing uses yet |
+| `Grid` | the rule | grid label, grid type (`regular` or `unstructured`), description; an `auxiliary` field that nothing uses yet |
 | `Processing` | rule or defaults | output dtype, tolerances |
 
 **Compound name.** `realm.root.branding.frequency.region`, with dots: `atmos.tas.tavg-h2m-hxy-u.mon.glb`. Case
@@ -166,6 +166,16 @@ CMIP7 grid labels are registered grids, not CMIP6's `gr`/`gn`. AWI's 400 × 192 
 ("regular latitude-longitude, 0.9 × 0.9375 degree"), as in AWI's production mapping. The earlier version's `gr`
 would have produced invalid file names.
 
+A grid's `type` says how the file lays it out, and the vocabulary check refuses a type that doesn't match the
+registered grid type (`g235` is `reduced_gaussian`: unstructured, as the official checker reads it). `regular`:
+latitude and longitude are dimensions with `_bnds`. `unstructured`: one cell index dimension `i` in their place,
+with `latitude` and `longitude` as auxiliary coordinates on it and their cell vertices in `vertices_latitude` and
+`vertices_longitude` on (`i`, `vertices`), as CMOR writes native grids and esgvoc's grid variables name them. The
+contract answers both (`dimension_axes`, `horizontal_axes`), so checks and steps don't ask the grid type themselves.
+Cell vertices can't be inferred from the centres: `set_spatial_bounds` takes them from the input (XIOS
+`bounds_lat`, kept by the input reader as a coordinate) and refuses without them. AWI's daily maximum and minimum
+2 m temperature exist only on the native grid (`atmos_day_minmax_*`, 40320 cells).
+
 ## Checks
 
 ```python
@@ -195,7 +205,8 @@ CheckResult(name, status, subject, message)  # status: pass | fail | na
   from the tables (`must_have_bounds`, `stored_direction`, `valid_min`/`valid_max`, scalar values, requested
   levels). Several are ported from cc-plugin-wcrp. Global attributes come with esgvoc.
 - **The official checker is the referee.** `tests/test_official_checker.py` runs cc-plugin-wcrp's `wcrp_cmip7`
-  suite on the outputs of three example rules (`tas`, `rsut`, `ta`) from synthetic input. Every mandatory finding and
+  suite on the outputs of three example rules (`tas`, `rsut`, `ta`) and a native-grid daily maximum (`g235`, with
+  its 40320 cells) from synthetic input. Every mandatory finding and
   warning must be listed in its `KNOWN`, with the reason it isn't fixed yet; a new one fails the tests, and so does
   an entry no output triggers any more. One is listed: the synthetic 8 x 16 grid is not `g271`'s 192 x 400. The
   same three rules on real AWI-ESM3 output on Levante (2026-12-19, by hand, not in CI) had no findings. The project's
@@ -472,7 +483,7 @@ Dependencies point one way: `data` ← `contract` ← `checks` ← `steps` ← `
   it scheduled a units step that wasn't needed, because declarations don't show side effects. Advice and the
   moves `diagnose()` suggests are as far as it goes; what runs is always the list the user wrote.
 - Running independent steps in parallel and merging the results. Dask already makes the data work parallel.
-- More coverage (FESOM, unstructured grids, hybrid levels). That's pycmor's job; the `Grid` part leaves room.
+- More coverage (FESOM meshes, remapping, hybrid levels). That's pycmor's job; the `Grid` part leaves room.
 - CMIP6 tables and DRS. CMIP7 first.
 - Porting pycmor's domain code. Nothing here calls pycmor; the core_atm comparison checks against pycmor's
   formulas, by hand-run script.
