@@ -403,7 +403,11 @@ print(result)  # the step record
 ds.cmor.check(contract, scope="output")  # the raw input: most checks fail
 result.dataset.cmor.check(contract, scope="output").ok  # True
 write(  # overwrite: cmorize above wrote the same file
-    result.dataset, contract, run.output_root, steps=[r.label for r in result.record], overwrite=True
+    result.dataset,
+    contract,
+    run.output_root,
+    steps=[r.label for r in result.record],
+    overwrite=True,
 )
 ```
 
