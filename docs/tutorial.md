@@ -149,6 +149,7 @@ with a hint, for instance `units: 1` ("put it in quotes to keep it text").
 uv run toypycmor diagnose run.yaml rsut
 ```
 
+<!-- output of: diagnose run.yaml rsut -->
 ```
 rule rsut -> atmos.rsut.tavg-u-hxy-u.mon.glb
   rule       ok
@@ -211,12 +212,15 @@ Nothing is computed beyond what the checks need, and nothing is written.
 
 Take away one year of `tsr` and diagnose again:
 
+<!-- output of: diagnose run.yaml rsut; without demo/outdata/atm_remapped_1m_tsr_1m_2001-2001.nc -->
 ```
+...
   inputs     failed
     input (tisr, tsr): inputs tisr, tsr don't share their coordinates: time_counter: tisr 24 values, 2000-01-16 .. 2001-12-16; tsr 12 values, 2000-01-16 .. 2000-12-16
   ...
   run        skipped
     note: skipped: the inputs didn't open
+  not checked: the written file (diagnose writes nothing)
 ```
 
 The inputs are not cut to their common part. Other problems are named the same way:
@@ -246,10 +250,11 @@ show up together.
 uv run toypycmor cmorize run.yaml
 ```
 
+<!-- output of: cmorize run.yaml -->
 ```
-tas: demo/cmorized/MIP-DRS7/CMIP7/CMIP/AWI/AWI-ESM3-5-2-cc-LR/piControl/r1i1p1f1/glb/mon/tas/tavg-h2m-hxy-u/g271/v20261218/tas_tavg-h2m-hxy-u_mon_glb_g271_AWI-ESM3-5-2-cc-LR_piControl_r1i1p1f1_200001-200112.nc
-rsut: demo/cmorized/.../rsut_tavg-u-hxy-u_mon_glb_g271_AWI-ESM3-5-2-cc-LR_piControl_r1i1p1f1_200001-200112.nc
-ta: demo/cmorized/.../ta_tavg-p19-hxy-air_mon_glb_g271_AWI-ESM3-5-2-cc-LR_piControl_r1i1p1f1_200001-200112.nc
+tas: .../examples/awiesm3/demo/cmorized/MIP-DRS7/CMIP7/CMIP/AWI/AWI-ESM3-5-2-cc-LR/piControl/r1i1p1f1/glb/mon/tas/tavg-h2m-hxy-u/g271/v20261218/tas_tavg-h2m-hxy-u_mon_glb_g271_AWI-ESM3-5-2-cc-LR_piControl_r1i1p1f1_200001-200112.nc
+rsut: .../demo/cmorized/.../rsut_tavg-u-hxy-u_mon_glb_g271_AWI-ESM3-5-2-cc-LR_piControl_r1i1p1f1_200001-200112.nc
+ta: .../demo/cmorized/.../ta_tavg-p19-hxy-air_mon_glb_g271_AWI-ESM3-5-2-cc-LR_piControl_r1i1p1f1_200001-200112.nc
 ```
 
 With no rule names it runs the rules the run file selects (`select:`), or all of them if there is
@@ -263,6 +268,7 @@ before anything is read:
 uv run toypycmor cmorize run.yaml tas tas_from_daily
 ```
 
+<!-- output of: cmorize run.yaml tas tas_from_daily -->
 ```
 rules tas, tas_from_daily all write atmos.tas.tavg-h2m-hxy-u.mon.glb; name one of them
 ```

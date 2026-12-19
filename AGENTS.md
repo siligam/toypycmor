@@ -90,3 +90,6 @@ CI (`.github/workflows/ci.yml`) runs the same checks and the tests. Run `uv run 
 - `tests/test_docs.py` checks the Markdown files: links, repository paths and code names in backticks, Python
   blocks, and YAML blocks through the loader and validation. When it fails after a rename or a change to the
   rule format, fix the docs, not the test. Paths outside the repo (pycmor, esm-tools) are not checked.
+- `tests/test_doc_samples.py` runs the command named in `<!-- output of: ... -->` before a sample block in the
+  tutorial or README and compares its output (`...` skips lines or text; timings and version dates may differ).
+  When it fails, copy the new output into the doc. A new sample of command output gets such a comment.
