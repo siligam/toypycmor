@@ -17,10 +17,22 @@ def test_the_awi_examples_load():
 
 
 def test_file_names_come_from_the_template_unless_the_input_says_its_own():
-    assert RULES["tas"].inputs["2t"].pattern == r"atm_remapped_1m_2t_\d{4}-\d{4}\.nc$"
-    assert RULES["rsut"].inputs["tsr"].pattern == r"atm_remapped_1m_tsr_\d{4}-\d{4}\.nc$"
-    assert RULES["ta"].inputs["t"].pattern == r"atm_remapped_1m_pl_t_\d{4}-\d{4}\.nc$"
-    assert RULES["tas_from_daily"].inputs["2t"].pattern == r"atm_remapped_1d_2t_\d{4}-\d{4}\.nc$"
+    assert (
+        RULES["tas"].inputs["2t"].pattern
+        == r"atm_remapped_1m_2t_(?P<first>\d{4})-(?P<last>\d{4})\.nc$"
+    )
+    assert (
+        RULES["rsut"].inputs["tsr"].pattern
+        == r"atm_remapped_1m_tsr_(?P<first>\d{4})-(?P<last>\d{4})\.nc$"
+    )
+    assert (
+        RULES["ta"].inputs["t"].pattern
+        == r"atm_remapped_1m_pl_t_(?P<first>\d{4})-(?P<last>\d{4})\.nc$"
+    )
+    assert (
+        RULES["tas_from_daily"].inputs["2t"].pattern
+        == r"atm_remapped_1d_2t_(?P<first>\d{4})-(?P<last>\d{4})\.nc$"
+    )
 
 
 def test_steps_keep_order_and_parameters():
@@ -116,6 +128,10 @@ def test_input_pattern_template(tmp_path):
             "rules.tas.inputs.2t.units: expected str, got int 1 (YAML",
         ),
         (("{2t: K}", "{2t: {pattern: '[a-'}}"), "rules.tas.inputs.2t: pattern is not a valid"),
+        (
+            ("{2t: K}", "{2t: {pattern: 'x_(?P<first>\\d{4})\\.nc$'}}"),
+            "rules.tas.inputs.2t: pattern names only one of the groups first and last",
+        ),
         (("{2t: K}", "{}"), "rules.tas.inputs: a rule needs at least one input"),
         (("    inputs: {2t: K}\n", ""), "rules.tas.inputs: missing"),
         (("grid: {label: g271}\n", ""), "rules.tas.grid: missing (set it on the rule"),

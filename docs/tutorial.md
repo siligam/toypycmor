@@ -90,7 +90,7 @@ grid:
   label: g271
   description: OpenIFS TCO95 interpolated by XIOS to 400 longitude x 192 latitude points
 
-input_pattern: 'atm_remapped_1m_{variable}_\d{4}-\d{4}\.nc$'   # {variable}: the input's name
+input_pattern: 'atm_remapped_1m_{variable}_(?P<first>\d{4})-(?P<last>\d{4})\.nc$'   # {variable}: the input's name
 
 fragments:
   finish: [set_time_bounds, set_time_midpoint, set_spatial_bounds,
@@ -115,7 +115,7 @@ rules:
 
 A step is written as its name, or as `name: parameters` when it has any. An input that doesn't
 follow the file-name template says its own pattern:
-`t: {units: K, pattern: 'atm_remapped_1m_pl_t_\d{4}-\d{4}\.nc$'}`. A rule can also give its
+`t: {units: K, pattern: 'atm_remapped_1m_pl_t_(?P<first>\d{4})-(?P<last>\d{4})\.nc$'}`. A rule can also give its
 own `grid`, which replaces the rule set's for that rule.
 
 `linear_combination` takes its terms as a mapping of input to factor, so `{tisr: 1, tsr: -1}` is
@@ -322,6 +322,11 @@ The files start at multiples of N, so a run from 1855 to 1881 gives 1855-1859, 1
 opened, run and written on its own, one after the other. If one fails, the rule stops there and the
 message says which period it was and which files were written before. The step list is the same for
 every period, and no built-in step works across a year boundary, so the pieces don't depend on each other.
+
+A period opens only its own files when the input pattern says which years a file holds, with the
+named groups `first` and `last`, as the example rule set does:
+`atm_remapped_1m_{variable}_(?P<first>\d{4})-(?P<last>\d{4})\.nc$`. Without them every file of
+the run is opened, and the years are picked from the time axis afterwards.
 
 `--years FIRST LAST` restricts one call to some years of the run (they must lie inside `input.years`);
 the range is split as usual, so the alignment stays on multiples of N. `toypycmor periods` prints the

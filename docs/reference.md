@@ -74,7 +74,7 @@ same keys written in the run file. Step parameters are listed with each step und
 | Key | Type | Default | What it is |
 |-----|------|---------|------------|
 | `grid` | mapping | - | The default grid of every rule (keys under `grid`); a rule may set its own on top. Needed unless every rule has its own. |
-| `input_pattern` | str | - | Regular expression for input file names; `{variable}` stands for the input's variable name. An input may give its own `pattern`. |
+| `input_pattern` | str | - | Regular expression for input file names; `{variable}` stands for the input's variable name. An input may give its own `pattern`. The named groups `first` and `last` (`(?P<first>\d{4})-(?P<last>\d{4})`) give the years a file holds, so files outside the years being run are not opened. |
 | `fragments` | mapping | - | Named step lists, name to list of steps; a rule includes one with `use: name`. |
 | `rules` | mapping | - | The rules, rule name to rule (keys under `rules.<name>`). |
 

@@ -44,7 +44,8 @@ A **rule set** is what stays the same for a model setup: a default grid, a templ
 input file names, shared step lists ("fragments") and the rules::
 
     grid: {label: g271, description: "OpenIFS TCO95 ..."}     # a rule may override it
-    input_pattern: 'atm_remapped_1m_{variable}_\\d{4}-\\d{4}\\.nc$'   # {variable}: the input's
+    # {variable}: the input's name; the groups first and last: the years a file holds
+    input_pattern: 'atm_remapped_1m_{variable}_(?P<first>\\d{4})-(?P<last>\\d{4})\\.nc$'
     fragments:
       finish: [set_time_bounds, set_time_midpoint]            # used with {use: finish}
     rules:
@@ -115,7 +116,9 @@ class _RuleSetFile:
     Needed unless every rule has its own."""
     input_pattern: str | None = None
     """Regular expression for input file names; ``{variable}`` stands for the input's variable
-    name. An input may give its own ``pattern``."""
+    name. An input may give its own ``pattern``. The named groups ``first`` and ``last``
+    (``(?P<first>\\d{4})-(?P<last>\\d{4})``) give the years a file holds, so files outside the
+    years being run are not opened."""
     fragments: Any = None
     """Named step lists, name to list of steps; a rule includes one with ``use: name``."""
     rules: Any = None
@@ -280,9 +283,13 @@ def _inputs(value: Any, where: str, problems: list[str], template: str | None) -
             pattern = template.replace("{variable}", re.escape(entry.variable or name))
         if pattern is not None:
             try:
-                re.compile(pattern)
+                groups = re.compile(pattern).groupindex.keys() & {"first", "last"}
             except re.error as err:
                 _problem(problems, here, f"pattern is not a valid regular expression: {err}")
+            else:
+                if len(groups) == 1:
+                    message = "pattern names only one of the groups first and last; name both"
+                    _problem(problems, here, message)
         items.append(Input(name, entry.variable or "", entry.units, pattern))
     if not items and len(problems) == before:
         _problem(problems, where, "a rule needs at least one input")

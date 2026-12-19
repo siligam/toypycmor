@@ -11,6 +11,9 @@ Not a step: it sits before the steps, like ``write`` sits after them.
   months depend on the whole year, and a distributed cluster then copies that year to every
   worker that computes one of its months.
 - ``years`` (first, last) selects time steps; asking for years the files don't have is an error.
+  A pattern with the named groups ``first`` and ``last`` (``(?P<first>\\d{4})-(?P<last>\\d{4})``)
+  says which years each file holds: files outside ``years`` are then not opened at all. Without
+  them every matching file is opened and the years are picked from the time axis.
 - Named inputs are merged with ``join="exact"``: inputs that don't share their coordinates
   (one month short) are refused, never silently cut to the common part.
 - Variables without a units attribute get theirs from the model's units table, if the run names
@@ -59,7 +62,9 @@ class InputError(RuntimeError):
     """The input files are missing, don't fit together, or don't cover what was asked for."""
 
 
-def find_files(directory: Path, spec: Input) -> list[Path]:
+def find_files(directory: Path, spec: Input, years: tuple[int, int] | None = None) -> list[Path]:
+    """The files matching the input's pattern; with ``years`` and a pattern naming the groups
+    ``first`` and ``last``, only those whose years overlap ``years``."""
     if not spec.pattern:
         raise InputError(f"input {spec.name!r}: no file pattern in the rule")
     try:
@@ -71,7 +76,27 @@ def find_files(directory: Path, spec: Input) -> list[Path]:
     files = sorted(p for p in directory.iterdir() if p.is_file() and pattern.search(p.name))
     if not files:
         raise InputError(f"input {spec.name!r}: no file in {directory} matches '{spec.pattern}'")
-    return files
+    if years is None or not {"first", "last"} <= pattern.groupindex.keys():
+        return files
+    first, last = years
+    kept = []
+    for path in files:
+        match = pattern.search(path.name)
+        assert match is not None
+        start, end = match["first"][:4], match["last"][:4]
+        if not (start.isdigit() and end.isdigit()):
+            raise InputError(
+                f"input {spec.name!r}: the groups first and last of '{spec.pattern}' must be "
+                f"years, got {match['first']!r} and {match['last']!r} in {path.name}"
+            )
+        if int(start) <= last and int(end) >= first:
+            kept.append(path)
+    if not kept:
+        raise InputError(
+            f"input {spec.name!r}: no file in {directory} holds {first}-{last} "
+            f"(by the years in the names, '{spec.pattern}')"
+        )
+    return kept
 
 
 def load_units_table(ref: str) -> dict[str, str]:
@@ -183,7 +208,7 @@ def _open(
     period: str | None,
     time_stamps: str | None = None,
 ) -> xr.Dataset:
-    files = find_files(directory, spec)
+    files = find_files(directory, spec, years)
     opened = _open_files(files, period)
     ds = xr.combine_by_coords(
         opened,

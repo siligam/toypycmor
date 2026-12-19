@@ -73,7 +73,7 @@ def test_each_input_is_reported_on_its_own(xios_files):
     assert [str(f) for f in found["inputs"].findings] == [
         "input (tisr): input 'tisr': missing 2000-07",
         f"input (tsr): input 'tsr': no file in {xios_files.directory} matches "
-        r"'atm_remapped_1m_tsr_\d{4}-\d{4}\.nc$'",
+        r"'atm_remapped_1m_tsr_(?P<first>\d{4})-(?P<last>\d{4})\.nc$'",
     ]
     assert found["run"].status is Status.SKIPPED
 

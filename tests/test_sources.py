@@ -11,6 +11,7 @@ from toypycmor.memory import chunk_hints
 from toypycmor.sources import (
     InputError,
     bounds_frequency,
+    find_files,
     gaps_and_duplicates,
     input_frequency,
     open_input,
@@ -85,6 +86,35 @@ def test_years_select_and_must_exist(xios_files):
     assert ds.sizes["time_counter"] == 12
     with pytest.raises(InputError, match=r"missing 2003-01\.\.2004-12"):
         open_inputs(tas_contract_from_rule(), xios_files.directory, years=(2001, 2004))
+
+
+def test_files_outside_the_years_are_not_opened(xios_files):
+    # The rule's pattern names the years (groups first and last): an unreadable file of another
+    # year is never opened when the years exclude it, and is when no years are given.
+    xios_files(TAS_STEM, {"2t": "K"}, years=range(2000, 2003))
+    (xios_files.directory / f"{TAS_STEM}_1999-1999.nc").write_text("not netCDF")
+    ds = open_inputs(tas_contract_from_rule(), xios_files.directory, years=(2001, 2002))
+    assert [p.rsplit("_", 1)[1] for p in ds.encoding["source_files"]["2t"]] == [
+        "2001-2001.nc",
+        "2002-2002.nc",
+    ]
+    with pytest.raises(ValueError, match="did not find a match"):  # the 1999 file, opened
+        open_inputs(tas_contract_from_rule(), xios_files.directory)
+
+
+def test_no_file_for_the_years(xios_files):
+    xios_files(TAS_STEM, {"2t": "K"}, years=range(2000, 2002))
+    with pytest.raises(InputError, match=r"no file in .* holds 2005-2006 \(by the years"):
+        open_inputs(tas_contract_from_rule(), xios_files.directory, years=(2005, 2006))
+
+
+def test_the_year_groups_must_hold_years(tmp_path):
+    from toypycmor.contract import Input
+
+    (tmp_path / "x_ab-cd.nc").write_text("")
+    spec = Input("2t", pattern=r"x_(?P<first>\w+)-(?P<last>\w+)\.nc$")
+    with pytest.raises(InputError, match="must be years, got 'ab' and 'cd'"):
+        find_files(tmp_path, spec, (2000, 2001))
 
 
 def test_missing_months_are_named_as_ranges(xios_files):
