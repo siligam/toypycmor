@@ -183,8 +183,7 @@ def test_yaml_blocks_wrong_on_purpose_still_parse(where, line, text):
 
 
 @pytest.mark.parametrize("where, line, text", YAML, ids=[f"{w}:{n}" for w, n, _ in YAML])
-def test_yaml_blocks_load(where, line, text, tmp_path, monkeypatch):
-    monkeypatch.syspath_prepend(str(EXAMPLE))  # awiesm3.steps and awiesm3.units
+def test_yaml_blocks_load(where, line, text, tmp_path):
     value = yaml.load(text, Loader=StrictLoader)
     if not isinstance(value, dict):
         return  # a piece of a step list: parsing is all there is to check

@@ -53,7 +53,6 @@ def in_order(rule: Rule, order: tuple[BoundStep, ...]) -> list[StepCall]:
     ]
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 @pytest.mark.parametrize("name", CASES)
 def test_no_accepted_order_changes_the_result_silently(name, make_xios):
     rule = RULES[name]
@@ -75,7 +74,6 @@ def test_no_accepted_order_changes_the_result_silently(name, make_xios):
     assert not silent, f"{len(silent)} accepted orders write a different file, e.g. {silent[0]}"
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 @pytest.mark.parametrize("name", CASES)
 def test_the_examples_get_no_order_advice(name):
     rule = RULES[name]

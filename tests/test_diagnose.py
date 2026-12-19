@@ -2,11 +2,9 @@
 
 import dataclasses
 import json
-import sys
 
-import pytest
 import xarray as xr
-from conftest import EXAMPLES, IDENTITY, MODEL, RULES, write_run
+from conftest import IDENTITY, MODEL, RULES, write_run
 
 from toypycmor.cli import main
 from toypycmor.contract import CompoundName, ModelSetup
@@ -24,7 +22,6 @@ def config(xios_files, **kw):
     return RunConfig(IDENTITY, model=MODEL, input_dir=xios_files.directory, **kw)
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_a_good_rule(xios_files, tmp_path):
     xios_files(TISR, {"tisr": None})
     xios_files(TSR, {"tsr": "J m-2"}, seed=2)
@@ -45,7 +42,6 @@ def test_a_good_rule(xios_files, tmp_path):
     )
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_problems_in_every_stage_at_once(xios_files):
     xios_files(TISR, {"tisr": "J m-2"})
     xios_files(TSR, {"tsr": "J m-2"}, years=range(2000, 2003), seed=2)
@@ -71,7 +67,6 @@ def test_problems_in_every_stage_at_once(xios_files):
     assert "skipped: the rule doesn't validate" in text
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_each_input_is_reported_on_its_own(xios_files):
     xios_files(TISR, {"tisr": "J m-2"}, drop=("2000-07",))
     found = diagnose(RSUT, config(xios_files))
@@ -83,7 +78,6 @@ def test_each_input_is_reported_on_its_own(xios_files):
     assert found["run"].status is Status.SKIPPED
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_a_run_problem_names_the_step(xios_files):
     xios_files(TISR, {"tisr": "J m-2"})
     xios_files(TSR, {"tsr": "J m-2"}, seed=2)
@@ -95,7 +89,6 @@ def test_a_run_problem_names_the_step(xios_files):
     assert [r.label for r in found.record] == ["1 linear_combination", "2 xios_time"]
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_a_step_the_rule_wrote_that_changed_nothing(xios_files):
     xios_files("atm_remapped_1m_2t_1m", {"2t": "K"})
     tas = RULES["tas"]
@@ -107,7 +100,6 @@ def test_a_step_the_rule_wrote_that_changed_nothing(xios_files):
     assert found["run"].notes[1].startswith("chunks: ")
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_the_chunk_hints(xios_files):
     xios_files("atm_remapped_1m_2t_1m", {"2t": "K"})
     tas = RULES["tas"]
@@ -120,7 +112,6 @@ def test_the_chunk_hints(xios_files):
     assert not any(n.startswith("warning: ") for n in found["run"].notes)
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_a_failed_run_suggests_a_move_that_works(xios_files):
     xios_files(TISR, {"tisr": "J m-2"})
     xios_files(TSR, {"tsr": "J m-2"}, seed=2)
@@ -144,13 +135,10 @@ def _run_file(tmp_path, xios_files):
     return write_run(tmp_path, input=inputs, output={"root": "cmor"})
 
 
-def test_command_line(xios_files, tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(sys, "path", list(sys.path))  # the command adds the run file's dir
+def test_command_line(xios_files, tmp_path, capsys):
     xios_files(TISR, {"tisr": "J m-2"})
     xios_files(TSR, {"tsr": "J m-2"}, seed=2)
     run_file = _run_file(tmp_path, xios_files)
-    # The model modules sit next to the example run file, not this one.
-    monkeypatch.syspath_prepend(str(EXAMPLES))
     rule = "rsut"
     assert main(["diagnose", str(run_file), rule]) == 0
     assert "run        ok" in capsys.readouterr().out
@@ -165,7 +153,6 @@ def test_command_line(xios_files, tmp_path, monkeypatch, capsys):
     assert "no rule 'rsutt'; did you mean 'rsut'?" in capsys.readouterr().err
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_the_report_as_data_says_what_the_text_says(xios_files):
     xios_files(TISR, {"tisr": "J m-2"})
     xios_files(TSR, {"tsr": "J m-2"}, years=range(2000, 2003), seed=2)
@@ -192,7 +179,6 @@ def test_the_report_as_data_says_what_the_text_says(xios_files):
     assert data["steps_that_ran"] == [] and data["chunks"] is None
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_the_chunk_hints_as_data(xios_files):
     xios_files("atm_remapped_1m_2t_1m", {"2t": "K"})
     found = diagnose(RULES["tas"], config(xios_files))
@@ -203,7 +189,6 @@ def test_the_chunk_hints_as_data(xios_files):
     assert [r["label"] for r in data["steps_that_ran"]] == [r.label for r in found.record]
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_inputs_as_data(xios_files):
     xios_files(TISR, {"tisr": None})
     xios_files(TSR, {"tsr": "J m-2"}, seed=2)
@@ -230,7 +215,6 @@ def test_inputs_as_data(xios_files):
     assert [len(i["files"]) for i in (tisr, tsr)] == [2, 2]
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_inputs_without_time_bounds_or_files(xios_files):
     for path in xios_files(TISR, {"tisr": "J m-2"}):
         ds = xr.load_dataset(path, decode_times=False).drop_vars("time_counter_bounds")
@@ -251,7 +235,6 @@ def test_an_input_without_units_reads_as_before():
     assert summary.as_dict()["units"] is None
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_a_draft_gets_the_input_checked_against_everything(xios_files):
     # A rule without steps: the run still shows what the input lacks, and for each check, the
     # step that provides it, from the built-ins and the steps the rule set uses (xios_time).
@@ -277,7 +260,6 @@ def test_a_check_no_step_provides_says_so(xios_files):
     assert "dimensions_correct: no built-in step provides it; write a model step" in notes
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_a_frequency_toypycmor_cant_write(xios_files):
     xios_files("atm_remapped_1m_2t_1m", {"2t": "K"})
     name = CompoundName.parse("atmos.tas.tavg-h2m-hxy-u.6hr.glb")
@@ -288,12 +270,10 @@ def test_a_frequency_toypycmor_cant_write(xios_files):
     assert found["run"].status is Status.SKIPPED
 
 
-def test_command_line_json(xios_files, tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(sys, "path", list(sys.path))  # the command adds the run file's dir
+def test_command_line_json(xios_files, tmp_path, capsys):
     xios_files(TISR, {"tisr": "J m-2"})
     xios_files(TSR, {"tsr": "J m-2"}, seed=2)
     run_file = _run_file(tmp_path, xios_files)
-    monkeypatch.syspath_prepend(str(EXAMPLES))
     assert main(["diagnose", "--json", str(run_file), "rsut"]) == 0
     report = json.loads(capsys.readouterr().out)
     assert report["format"] == "toypycmor.diagnose/2"

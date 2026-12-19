@@ -161,7 +161,6 @@ class TestGaps:
 UNITS = "awiesm3.units:XIOS"
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_the_model_units_table_fills_missing_units(xios_files):
     xios_files(RSUT_STEMS[0], {"tisr": None})
     xios_files(RSUT_STEMS[1], {"tsr": "J m-2"})
@@ -179,14 +178,12 @@ def test_the_model_units_table_fills_missing_units(xios_files):
     assert result.message == f"'tisr' had no units; 'J m-2' from {UNITS}"
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_the_units_table_never_overwrites(xios_files):
     xios_files(TAS_STEM, {"2t": "degC"})
     ds = open_inputs(tas_contract_from_rule(), xios_files.directory, units_table=UNITS)
     assert ds["2t"].attrs["units"] == "degC" and ds.encoding["units_assumed"] == {}
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 @pytest.mark.parametrize(
     ("ref", "message"),
     [

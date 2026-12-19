@@ -27,7 +27,6 @@ def produce(name, make_xios):
     return p, run(p, inputs(name, make_xios))
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 @pytest.mark.parametrize("name", CASES)
 def test_the_cases_are_written_and_pass_on_reopen(name, make_xios, tmp_path):
     p, result = produce(name, make_xios)
@@ -47,7 +46,6 @@ def test_the_cases_are_written_and_pass_on_reopen(name, make_xios, tmp_path):
     } == meta
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_the_file_on_disk(make_xios, tmp_path):
     """What CF and CMIP7 want, read back without xarray's decoding."""
     p, result = produce("tas", make_xios)
@@ -77,7 +75,6 @@ def test_the_file_on_disk(make_xios, tmp_path):
         assert nc["tas"].chunking() == list(nc["tas"].shape)
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_the_input_files_storage_is_not_carried_over(make_xios, tmp_path):
     """Regression: real AWI-ESM3 XIOS files are blosc_zstd-compressed with one chunk per time
     step (Levante, 1850 piControl). tas keeps the input variable, so its encoding reached the
@@ -105,7 +102,6 @@ def test_the_input_files_storage_is_not_carried_over(make_xios, tmp_path):
     assert ds["tas"].encoding["complevel"] == 3  # the input dataset is left alone
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_each_file_gets_its_own_tracking_id(make_xios, tmp_path):
     p, result = produce("tas", make_xios)
     first = write(result.dataset, p.contract, tmp_path / "a")
@@ -113,7 +109,6 @@ def test_each_file_gets_its_own_tracking_id(make_xios, tmp_path):
     assert first.tracking_id != second.tracking_id
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_an_existing_file_is_not_replaced_silently(make_xios, tmp_path):
     p, result = produce("tas", make_xios)
     first = write(result.dataset, p.contract, tmp_path, version="v20261214")
@@ -123,7 +118,6 @@ def test_an_existing_file_is_not_replaced_silently(make_xios, tmp_path):
     assert again.path == first.path and again.tracking_id != first.tracking_id
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_vocabulary_mistakes_stop_before_writing(make_xios, tmp_path):
     p, result = produce("tas", make_xios)
     bad = dataclasses.replace(IDENTITY, source_id="AWI-ESM9")
@@ -139,7 +133,6 @@ def test_unfinished_data_stops_before_writing(tas_contract, make_xios, tmp_path)
     assert files(tmp_path) == []
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_a_file_failing_on_reopen_is_removed(make_xios, tmp_path, monkeypatch):
     p, result = produce("tas", make_xios)
     monkeypatch.setattr(cv, "validate_global_attributes", lambda attrs: ["license_id: pretend"])
@@ -254,7 +247,6 @@ def test_steps_per_chunk(shape, per):
         assert chunks == 1 or 4 * per * da.size // shape[0] >= MIN_CHUNK_BYTES
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_dask_chunks_match_the_files_chunks(make_xios, tmp_path, monkeypatch):
     """netCDF chunks spanning several Dask chunks are rewritten once per Dask chunk: 74 s
     instead of 4 s for 400 MB on Levante. Two steps a chunk here, input one step a chunk."""
@@ -275,7 +267,6 @@ def test_dask_chunks_match_the_files_chunks(make_xios, tmp_path, monkeypatch):
         assert nc["tas"].chunking() == [2, *nc["tas"].shape[1:]]
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_cell_measures_and_the_external_variable(make_xios, tmp_path):
     # From esgvoc's branded variable (the vendored table has it empty); areacella isn't in the
     # file, so CF wants it in external_variables.
@@ -286,7 +277,6 @@ def test_cell_measures_and_the_external_variable(make_xios, tmp_path):
         assert nc.external_variables == "areacella"
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_coordinates_are_written_as_double(make_xios, tmp_path):
     """Regression (real AWI-ESM3 ta, Levante): XIOS stores pressure_levels as float32, that
     storage type stayed in plev's encoding, and the official checker refused the float plev."""
@@ -299,7 +289,6 @@ def test_coordinates_are_written_as_double(make_xios, tmp_path):
         assert nc["lat"].dtype == np.float64
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_a_dask_chunk_holding_several_file_chunks_is_not_cut(make_xios, tmp_path, monkeypatch):
     """Regression (real AWI-ESM3 ta, Levante): a year file is one Dask chunk of 67 MiB; cut into
     one-step chunks for the write, one input chunk fed 12 tasks (a fan-out warning). Its

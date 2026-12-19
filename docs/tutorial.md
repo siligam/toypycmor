@@ -142,8 +142,10 @@ the rule, and a rule that needs a different ending writes its steps out. In the 
 the file's `history`, steps from a fragment carry its name (`5 set_time_bounds (finish)`).
 
 `awiesm3.steps:xios_time` is a model step: an ordinary function in an ordinary module, named
-`module:function`. The command puts the run file's directory on the Python path, so modules next
-to it are found.
+`module:function`. Model code is an installed Python package: `examples/awiesm3` has its own
+`pyproject.toml` and is part of this repo's uv workspace, so `uv sync` installs it. Another model's
+steps go in a package of their own, installed with `uv pip install -e path/to/it`; nothing depends
+on where the run file is, and Dask workers on a cluster import them as any package.
 
 **YAML, strictly.** A value is text unless it is plainly a number or `true`/`false`: `no`, `off`,
 `1:30` and `2000-01-01` stay text, and a repeated key is an error. Units that look like numbers

@@ -7,6 +7,12 @@ resolution-markers = [
     "sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 
+[manifest]
+members = [
+    "awiesm3",
+    "toypycmor",
+]
+
 [[package]]
 name = "annotated-doc"
 version = "0.0.7"
@@ -24,6 +30,17 @@ sdist = { url = "https://files.pythonhosted.org/packages/5f/56/a8120250d128bed16
 wheels = [
     { url = "https://files.pythonhosted.org/packages/99/91/8acff4f5e50511b911bbccb72b8628a49c68ce14148cd9f6431094859a90/annotated_types-0.8.0-py3-none-any.whl", hash = "sha256:f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0", size = 13427, upload-time = "2026-07-23T20:16:12.938Z" },
 ]
+
+[[package]]
+name = "awiesm3"
+version = "0.1.0"
+source = { editable = "examples/awiesm3" }
+dependencies = [
+    { name = "toypycmor" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "toypycmor", editable = "." }]
 
 [[package]]
 name = "cachetools"
@@ -1686,6 +1703,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "awiesm3" },
     { name = "cc-plugin-wcrp" },
     { name = "cftime" },
     { name = "distributed" },
@@ -1710,6 +1728,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "awiesm3", editable = "examples/awiesm3" },
     { name = "cc-plugin-wcrp", specifier = ">=2.4.0" },
     { name = "cftime", specifier = ">=1.6.6.1" },
     { name = "distributed", specifier = ">=2026.11.0" },

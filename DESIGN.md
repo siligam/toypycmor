@@ -248,7 +248,10 @@ def linear_combination(ds, contract, params): ...
 - Steps never open files and never import Dask or Prefect. Auxiliary files (mesh, weights, areacella) are opened at
   the edge and handed in through the context.
 - Model steps live in ordinary modules and are named `module:function` in the rule (`awiesm3.steps:xios_time` in
-  `examples/awiesm3/`). They use the same `@step` decorator; there is no registry to add them to.
+  `examples/awiesm3/`). They use the same `@step` decorator; there is no registry to add them to. Model code is an
+  installed package (`examples/awiesm3` has its own `pyproject.toml` and is a uv workspace member): the run file
+  first put its own directory on `sys.path`, so a run file kept elsewhere (Levante) couldn't find steps the rule set
+  names, and Dask workers on a cluster never see a path change made in the main process.
 - **Units are derived, never declared.** Each step's result units follow from its input's: `linear_combination`
   adds terms in the first term's units (others converted; terms that measure different things are refused), and
   `deaccumulate` divides by the accumulation period in seconds, so `J m-2` becomes `J m-2 s-1`. The period is set

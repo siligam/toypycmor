@@ -37,7 +37,6 @@ def config(xios_files, tmp_path, years=None):
     )
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 @pytest.mark.parametrize("name", list(FILES))
 def test_from_files_to_cmip7(name, xios_files, tmp_path):
     for stem, variables, kw in FILES[name]:
@@ -55,7 +54,6 @@ def test_from_files_to_cmip7(name, xios_files, tmp_path):
         assert not np.isnan(ds[out].values).any()
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_years_from_the_run_file(xios_files, tmp_path):
     xios_files("atm_remapped_1m_2t_1m", {"2t": "K"}, years=range(2000, 2003))
     rule = RULES["tas"]
@@ -63,7 +61,6 @@ def test_years_from_the_run_file(xios_files, tmp_path):
     assert written.path.name.endswith("_200101-200212.nc")
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_a_gap_stops_before_any_step(xios_files, tmp_path):
     xios_files("atm_remapped_1m_2t_1m", {"2t": "K"}, drop=("2000-07",))
     with pytest.raises(InputError, match="missing 2000-07"):
@@ -79,7 +76,6 @@ def test_a_draft_is_refused(xios_files, tmp_path):
     assert not (tmp_path / "cmor").exists()
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_celsius_files_stop_at_the_input_checks(xios_files, tmp_path):
     xios_files("atm_remapped_1m_2t_1m", {"2t": "degC"})
     with pytest.raises(RunError, match=r"\[input\] input_units_match"):
@@ -116,7 +112,6 @@ def test_run_file_paths(tmp_path):
         load_run(module)
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_files_without_units_need_the_model_table(xios_files, tmp_path):
     xios_files("atm_remapped_1m_tisr_1m", {"tisr": None})
     xios_files("atm_remapped_1m_tsr_1m", {"tsr": None}, seed=2)
@@ -138,7 +133,6 @@ def _stamp_at_cell_end(paths):
         ds.to_netcdf(path)
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_values_stamped_at_the_end_of_their_period_are_not_shifted(xios_files, tmp_path):
     # A January mean stamped 2000-02-01 with bounds 2000-01..2000-02 is January. The output's
     # bounds are set from the time value, so without moving it to the middle of its cell the
@@ -153,7 +147,6 @@ def test_values_stamped_at_the_end_of_their_period_are_not_shifted(xios_files, t
         xr.testing.assert_identical(got["time_bnds"], want["time_bnds"])
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_diagnose_says_how_many_time_values_moved(xios_files, tmp_path):
     xios_files("atm_remapped_1m_2t_1m", {"2t": "K"})
     centred = diagnose(RULES["tas"], config(xios_files, tmp_path)).inputs[0].time
@@ -181,7 +174,6 @@ def _stamp_at_cell_end_without_bounds(paths):
         ds.to_netcdf(path)
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_end_stamps_without_bounds_need_the_run_file_and_are_then_not_shifted(xios_files, tmp_path):
     centred = xios_files("atm_remapped_1m_2t_1m", {"2t": "K"})
     run = config(xios_files, tmp_path / "a", years=(2000, 2001))
@@ -216,7 +208,6 @@ def _move_to_2261(paths):
     return moved
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_a_run_across_2262(xios_files, tmp_path):
     # 2261 fits numpy datetime64 and 2262 doesn't: xarray read one file as datetime64 and the
     # other as cftime, and they couldn't be combined ("mixed types"). Payman's evaluation.

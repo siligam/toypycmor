@@ -19,6 +19,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "awiesm3",  # the example model package, installed so its steps import by name
     "cc-plugin-wcrp>=2.4.0",
     "cftime>=1.6.6.1",
     "distributed>=2026.11.0",
@@ -31,6 +32,14 @@ dev = [
 
 [project.scripts]
 toypycmor = "toypycmor.cli:main"
+
+[tool.uv.workspace]
+# Model code is an installed package, not found through sys.path: the rule set names its steps
+# (awiesm3.steps:xios_time) and Python imports them as any package, Dask workers included.
+members = ["examples/awiesm3"]
+
+[tool.uv.sources]
+awiesm3 = { workspace = true }
 
 [build-system]
 requires = ["uv_build>=0.13.15,<0.14"]

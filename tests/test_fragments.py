@@ -27,7 +27,6 @@ def test_the_example_rules_share_one_finish():
         assert [c.position for c in rule.steps] == list(range(1, len(rule.steps) + 1))
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_labels_say_where_a_step_came_from():
     rule = RULES["rsut"]
     labels = [s.label for s in validate_rule(rule, rule.contract(IDENTITY, MODEL)).steps]

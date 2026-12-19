@@ -109,7 +109,6 @@ def test_time_mean_of_maxima_is_refused(tas_contract, make_xios):
         resolve_step("time_mean")(ds, tas_contract)
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_a_combination_keeps_the_terms_method(make_xios):
     out = run(_rsut(), inputs("rsut", make_xios))
     assert out["rsut"].attrs["cell_methods"] == "area: time: mean"  # the table's, now checked
@@ -119,7 +118,6 @@ def test_a_combination_keeps_the_terms_method(make_xios):
         run(_rsut(), raw)  # an input assumption: both terms must be means
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_diagnose_names_the_mismatch(xios_files):
     xios_files("atm_remapped_1m_2t_1m", {"2t": "K"})
     rule = RULES["tas"]

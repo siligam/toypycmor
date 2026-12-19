@@ -1,0 +1,18 @@
+[project]
+name = "awiesm3"
+version = "0.1.0"
+description = "AWI-ESM3 model steps and units table for toypycmor (example model package)"
+requires-python = ">=3.14"
+license = "MIT"
+dependencies = ["toypycmor"]
+
+[tool.uv.sources]
+toypycmor = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.15,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "awiesm3"
+module-root = ""   # the package is awiesm3/ next to this file, not under src/

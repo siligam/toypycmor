@@ -9,7 +9,7 @@ Informational findings (an optional ``comment``) are not tracked.
 import re
 
 import pytest
-from conftest import EXAMPLES, IDENTITY, MODEL, RULES, XIOS_PLEV_HPA, XiosFiles
+from conftest import IDENTITY, MODEL, RULES, XIOS_PLEV_HPA, XiosFiles
 
 from toypycmor import cv
 from toypycmor.cmorize import cmorize
@@ -71,9 +71,7 @@ def universe():
 @pytest.fixture(scope="module")
 def written(tmp_path_factory) -> dict[str, dict[str, list[str]]]:
     """The checker's findings on each example output, written once for the module."""
-    with pytest.MonkeyPatch.context() as patch:
-        patch.syspath_prepend(str(EXAMPLES))  # the AWI model steps, as awiesm3_steps does
-        return _write_and_check(tmp_path_factory)
+    return _write_and_check(tmp_path_factory)
 
 
 def _write_and_check(tmp_path_factory) -> dict[str, dict[str, list[str]]]:

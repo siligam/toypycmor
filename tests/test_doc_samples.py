@@ -101,7 +101,6 @@ def test_sample_output_is_what_the_command_prints(
     for removed in re.findall(r"without (\S+)", setup):
         (here / removed).unlink()
     monkeypatch.chdir(here)
-    monkeypatch.setattr(sys, "path", list(sys.path))  # the command adds the run file's dir
     main(args.split())
     captured = capsys.readouterr()
     output = (captured.out + captured.err).rstrip("\n") + "\n"  # diagnose ends with a blank line

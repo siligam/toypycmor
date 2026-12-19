@@ -1,7 +1,7 @@
 """``toypycmor diagnose|cmorize RUN_FILE [RULE...]``: a run file and the names of rules to run.
 
-The run file's directory is put on ``sys.path``, so model modules kept next to it
-(``awiesm3/steps.py``, ``awiesm3/units.py``) are importable by the names the rules use.
+Model code (``awiesm3.steps``, ``awiesm3.units``) is an installed package, imported by the names
+the rules use; nothing is added to ``sys.path``.
 Exit status 1 if any rule fails. ``diagnose --json`` prints one JSON document instead of text:
 ``{"format": "toypycmor.diagnose/2", "ok": ..., "rules": [...]}``, each rule as
 ``Diagnosis.as_dict`` gives it, or ``{..., "ok": false, "error": ..., "problems": [...]}`` when the
@@ -54,7 +54,6 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     run_file = Path(args.run_file).resolve()
-    sys.path.insert(0, str(run_file.parent))
     try:
         config = load_run(run_file)
         rules = pick_rules(config, args.rules)

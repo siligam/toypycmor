@@ -51,7 +51,6 @@ def snapshot(ds: xr.Dataset) -> tuple:
 CASES = ["tas", "rsut", "ta", "tas_from_daily"]
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 @pytest.mark.parametrize("name", CASES)
 def test_the_cases_come_out_compliant_and_inputs_stay_untouched(name, make_xios):
     p = pipeline(name)
@@ -67,7 +66,6 @@ def test_the_cases_come_out_compliant_and_inputs_stay_untouched(name, make_xios)
     assert {n: (dict(v.attrs), dict(v.encoding)) for n, v in raw.variables.items()} == meta
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 @pytest.mark.parametrize("name", CASES)
 def test_the_cases_stay_lazy(name, make_xios):
     """No step and no check reads the data; only the final compute does."""
@@ -86,7 +84,6 @@ def test_the_cases_stay_lazy(name, make_xios):
     assert all(s.reads > 0 for s in sources.values())
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_values(make_xios):
     raw = inputs("rsut", make_xios)
     out = run(pipeline("rsut"), raw)
@@ -128,13 +125,11 @@ def _rsut(*, without: str = "", tsr_unchecked: bool = False) -> Pipeline:
     return validate(contract, [c for c in rule.steps if c.name != without])
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_a_forgotten_deaccumulation_stops_at_the_units(make_xios):
     with pytest.raises(RunError, match=r"convert_units.*can't convert 'J m-2' to 'W m-2'"):
         run(_rsut(without="deaccumulate"), inputs("rsut", make_xios))
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_linear_combination_converts_terms_to_the_first_ones_units(make_xios):
     raw = make_xios({"tisr": "J m-2", "tsr": "kJ m-2"})
     out = run(_rsut(tsr_unchecked=True), raw)
@@ -142,14 +137,12 @@ def test_linear_combination_converts_terms_to_the_first_ones_units(make_xios):
     np.testing.assert_allclose(out["rsut"].values, expected, rtol=1e-6)
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_linear_combination_refuses_terms_that_measure_different_things(make_xios):
     raw = make_xios({"tisr": "J m-2", "tsr": "K"})
     with pytest.raises(RunError, match=r"tsr: can't convert 'K' to 'J m-2'.*same thing"):
         run(_rsut(tsr_unchecked=True), raw)
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_deaccumulate_period_from_the_run_or_the_step(make_xios):
     raw = inputs("rsut", make_xios)
     hourly = run(pipeline("rsut"), raw)["rsut"].values
@@ -218,7 +211,6 @@ def test_select_pressure_levels_names_missing_levels(ta_contract, make_xios):
         resolve_step("select_pressure_levels")(ds, ta_contract)
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_xios_time_names_the_xios_pressure_levels_plev(make_xios, ta_contract):
     """Regression: real AWI-ESM3 XIOS files call the level dimension pressure_levels (Levante,
     1850 piControl); the synthetic files used to call it plev, so the ta rule passed only here."""

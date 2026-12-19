@@ -249,12 +249,6 @@ def make_xios():
     return xios
 
 
-@pytest.fixture
-def awiesm3_steps(monkeypatch):
-    """Make the AWI model steps importable as ``awiesm3.steps``."""
-    monkeypatch.syspath_prepend(str(EXAMPLES))
-
-
 def write_xios(
     directory: Path,
     stem: str,

@@ -120,7 +120,6 @@ def test_a_configuration_file_that_does_not_exist_is_refused(tmp_path):
     assert info.value.problems == [f"model.finished_config: no file {tmp_path / 'nowhere.yaml'}"]
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_diagnose_notes_the_mismatch_and_still_runs(xios_files, tmp_path):
     xios_files("atm_remapped_1m_tisr_1m", {"tisr": "J m-2"})
     xios_files("atm_remapped_1m_tsr_1m", {"tsr": "J m-2"}, seed=2)
@@ -136,7 +135,6 @@ def test_diagnose_notes_the_mismatch_and_still_runs(xios_files, tmp_path):
     assert agreeing.ok
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_cmorize_warns_before_it_runs(xios_files, tmp_path):
     xios_files("atm_remapped_1m_tisr_1m", {"tisr": "J m-2"})
     xios_files("atm_remapped_1m_tsr_1m", {"tsr": "J m-2"}, seed=2)

@@ -2,7 +2,6 @@
 
 import dask
 import dask.array as da
-import pytest
 import xarray as xr
 from test_steps import inputs, pipeline
 
@@ -22,7 +21,6 @@ def never_compute(*args, **kwargs):
     raise AssertionError("the hints computed something")
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_one_input_chunk_per_output_chunk(make_xios):
     raw = lazy(inputs("tas", make_xios), time_counter=12)
     out = run(pipeline("tas"), raw).dataset
@@ -37,7 +35,6 @@ def test_one_input_chunk_per_output_chunk(make_xios):
     )
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_a_combination_needs_a_chunk_of_each_input(make_xios):
     raw = lazy(inputs("rsut", make_xios), time_counter=12)
     found = chunk_hints(raw, run(pipeline("rsut"), raw).dataset, "rsut")
@@ -46,7 +43,6 @@ def test_a_combination_needs_a_chunk_of_each_input(make_xios):
     assert found.warnings == ()
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_a_month_across_two_input_chunks(make_xios):
     # 366 days in two chunks of 183: July starts in the first and ends in the second.
     raw = lazy(inputs("tas_from_daily", make_xios), time_counter=183)
@@ -127,7 +123,6 @@ def test_no_output_variable(make_xios):
     assert chunk_hints(raw, raw, "rsut") is None
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_fan_out_is_a_warning(make_xios):
     # Half-year chunks of daily input, as coarse chunks give: each half feeds six months, which
     # workers of a cluster may each copy (Levante: 29 to 60 GB copied with yearly chunks).

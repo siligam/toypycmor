@@ -54,6 +54,8 @@ CI (`.github/workflows/ci.yml`) runs the same checks and the tests. Run `uv run 
 - After adding or changing a key, a check or a step, regenerate the reference with
   `uv run python -m toypycmor.reference > docs/reference.md` (`tests/test_reference.py` fails until you do).
   NEVER edit docs/reference.md by hand.
+- NEVER put model code on `sys.path` (not in the CLI, not in tests): a model's steps are an installed package,
+  like `examples/awiesm3` (a uv workspace member, installed by `uv sync`).
 - NEVER add automatic step ordering or run steps in parallel. The step list is the one the user wrote (DESIGN.md,
   "Not in scope"); advice and suggested moves are fine.
 - When `tests/test_order.py` fails, a step's declarations are missing something: fix the declarations, never the

@@ -20,7 +20,6 @@ def by_hand(contract, *steps, assumed=()):
     return Pipeline(contract, bound, frozenset(assumed), frozenset())
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 @pytest.mark.parametrize("name", ["tas", "rsut", "ta", "tas_from_daily"])
 def test_the_cases_run(name, make_xios):
     p = pipeline(name)
@@ -30,7 +29,6 @@ def test_the_cases_run(name, make_xios):
     assert result.dataset.cmor.check(p.contract, scope="output").ok
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_the_record_says_what_each_step_did(make_xios):
     record = run(pipeline("tas"), inputs("tas", make_xios)).record
     assert record[0].label == "1 xios_time"
@@ -39,7 +37,6 @@ def test_the_record_says_what_each_step_did(make_xios):
     assert str(record[2]).startswith("3 convert_units: +")
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_celsius_input_stops_before_the_first_step(make_xios):
     ds = make_xios({"2t": "degC"})
     found, record = stopped(pipeline("tas"), ds)
@@ -50,7 +47,6 @@ def test_celsius_input_stops_before_the_first_step(make_xios):
     assert record == ()
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_a_forgotten_step_shows_up_as_an_assumption(make_xios, tas_contract):
     p = pipeline("tas")
     short = Pipeline(
@@ -177,7 +173,6 @@ def test_the_end_needs_every_output_check(tas_contract, make_xios):
     assert any(f.startswith("[end] fill_value_set (tas)") for f in found)
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_accessor(make_xios):
     p = pipeline("tas")
     assert make_xios({"2t": "K"}).cmor.run(p).report.ok

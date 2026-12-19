@@ -42,14 +42,12 @@ def findings(contract, steps):
     return [str(f) for f in info.value.findings]
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_the_examples_validate():
     for rule in RULES.values():
         pipeline = validate_rule(rule, rule.contract(IDENTITY, MODEL))
         assert [s.position for s in pipeline.steps] == [c.position for c in rule.steps]
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_what_the_tas_list_assumes_of_its_input(tas_contract):
     pipeline = validate(tas_contract, calls(*TAS_STEPS))
     assert pipeline.assumed == {
@@ -65,7 +63,6 @@ def test_what_the_tas_list_assumes_of_its_input(tas_contract):
     assert "assumed of the input: coordinate_values_in_range" in str(pipeline)
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_a_step_before_what_it_needs(tas_contract):
     steps = TAS_STEPS.copy()
     steps.remove("set_time_midpoint")
@@ -78,7 +75,6 @@ def test_a_step_before_what_it_needs(tas_contract):
     ]
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_a_time_mean_after_the_bounds(tas_contract):
     steps = [*TAS_STEPS[:3], *TAIL[:2], "time_mean", *TAIL[2:]]
     assert findings(tas_contract, steps) == [
@@ -90,7 +86,6 @@ def test_a_time_mean_after_the_bounds(tas_contract):
     ]
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_a_step_after_the_describing_steps_validates_with_advice(tas_contract):
     steps = TAS_STEPS.copy()
     steps.remove("convert_units")
@@ -105,12 +100,10 @@ def test_a_step_after_the_describing_steps_validates_with_advice(tas_contract):
     assert "advice: [9 convert_units] order" in str(pipeline)
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_the_written_tas_list_gets_no_advice(tas_contract):
     assert validate(tas_contract, calls(*TAS_STEPS)).advice == ()
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 def test_a_time_mean_between_bounds_and_midpoint(tas_contract):
     steps = [*TAS_STEPS[:3], "set_time_bounds", "time_mean", *TAIL[1:]]
     assert (
@@ -206,7 +199,6 @@ def test_not_applicable_checks_are_na_on_data(which, request, make_cmorized):
             assert report[name].status is Status.NA, name
 
 
-@pytest.mark.usefixtures("awiesm3_steps")
 @pytest.mark.parametrize("frequency", ["6hr", "1hr"])
 def test_a_frequency_toypycmor_cant_write_is_refused_before_the_run(frequency):
     # Valid CMIP7 compound names, but the file name needs a time range format toypycmor lacks:
