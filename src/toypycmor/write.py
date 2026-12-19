@@ -150,10 +150,10 @@ def steps_per_chunk(da: xr.DataArray, time: str, itemsize: int) -> int:
 
 
 def _storage_chunks(da: xr.DataArray, time: str | None, itemsize: int) -> xr.DataArray:
-    """``da`` with on-disk chunks of whole time steps (every other dimension whole), and its
-    Dask chunks the same along time.
+    """``da`` with on-disk chunks of whole time steps (every other dimension whole), its Dask
+    chunks cut the same along time unless their boundaries already fall on on-disk ones.
 
-    The Dask chunks must match: netCDF chunks spanning several Dask chunks are compressed and
+    Otherwise netCDF chunks spanning several Dask chunks are compressed and
     rewritten once per Dask chunk under the file lock (a 400 MB write on 4 workers took 74 s
     instead of 4 s, and the file grew to 1.5 GB with the old copies).
     """
@@ -161,10 +161,17 @@ def _storage_chunks(da: xr.DataArray, time: str | None, itemsize: int) -> xr.Dat
         da.encoding["chunksizes"] = da.shape  # one chunk
         return da
     per = steps_per_chunk(da, time, itemsize)
-    if da.chunks is not None:
+    if da.chunks is not None and not _aligned(da.chunks[da.dims.index(time)], per):
         da = da.chunk({time: per})
     da.encoding["chunksizes"] = tuple(per if d == time else da.sizes[d] for d in da.dims)
     return da
+
+
+def _aligned(chunks: tuple[int, ...], per: int) -> bool:
+    """Every Dask chunk boundary on an on-disk chunk boundary: then each on-disk chunk is
+    written once, and a Dask chunk holding several (a whole year of a file) needn't be cut,
+    which would make one input chunk feed many tasks."""
+    return all(size % per == 0 for size in chunks[:-1])
 
 
 def as_written(ds: xr.Dataset, contract: Contract) -> xr.Dataset:
@@ -222,6 +229,10 @@ def _encode(ds: xr.Dataset, contract: Contract, time_units: str) -> xr.Dataset:
         dropped = ("_FillValue", "missing_value", "coordinates")
         out[var].encoding = {k: v for k, v in out[var].encoding.items() if k not in dropped}
         out[var].encoding["_FillValue"] = None
+        if out[var].dtype.kind == "f":
+            # CMIP7 wants coordinates and bounds in double; XIOS stores pressure_levels as
+            # float32, and that storage type stays in the encoding after the values change.
+            out[var].encoding["dtype"] = "float64"
         if var in out.data_vars:
             # Bounds: xarray would list scalar coordinates (height) on them too.
             out[var].encoding["coordinates"] = None

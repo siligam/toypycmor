@@ -284,3 +284,38 @@ def test_cell_measures_and_the_external_variable(make_xios, tmp_path):
     with netCDF4.Dataset(written.path) as nc:
         assert nc["tas"].cell_measures == "area: areacella"
         assert nc.external_variables == "areacella"
+
+
+@pytest.mark.usefixtures("awiesm3_steps")
+def test_coordinates_are_written_as_double(make_xios, tmp_path):
+    """Regression (real AWI-ESM3 ta, Levante): XIOS stores pressure_levels as float32, that
+    storage type stayed in plev's encoding, and the official checker refused the float plev."""
+    p, result = produce("ta", make_xios)
+    plev = result.dataset["plev"].copy()
+    plev.encoding["dtype"] = "float32"
+    written = write(result.dataset.assign_coords(plev=plev), p.contract, tmp_path)
+    with netCDF4.Dataset(written.path) as nc:
+        assert nc["plev"].dtype == np.float64
+        assert nc["lat"].dtype == np.float64
+
+
+@pytest.mark.usefixtures("awiesm3_steps")
+def test_a_dask_chunk_holding_several_file_chunks_is_not_cut(make_xios, tmp_path, monkeypatch):
+    """Regression (real AWI-ESM3 ta, Levante): a year file is one Dask chunk of 67 MiB; cut into
+    one-step chunks for the write, one input chunk fed 12 tasks (a fan-out warning). Its
+    boundaries fall on on-disk ones, so it is written as it is."""
+    monkeypatch.setattr(write_module, "MIN_CHUNK_BYTES", 8 * 16 * 4)  # one step a chunk
+    p, result = produce("tas", make_xios)
+    ds = result.dataset.chunk({"time": 12})
+    seen = []
+    real = xr.Dataset.to_netcdf
+
+    def spy(self, *args, **kwargs):
+        seen.append(self["tas"].chunks[0])
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(xr.Dataset, "to_netcdf", spy)
+    written = write(ds, p.contract, tmp_path)
+    assert seen[0] == (12, 12)
+    with netCDF4.Dataset(written.path) as nc:
+        assert nc["tas"].chunking() == [1, *nc["tas"].shape[1:]]
