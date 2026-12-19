@@ -34,10 +34,10 @@ _Loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 
 @lru_cache(maxsize=8)
-def _read(path: Path, mtime_ns: int) -> object:
-    """The parsed file; read once per run (``mtime_ns`` makes an edited file a new key)."""
-    with open(path, encoding="utf-8") as f:
-        return yaml.load(f, Loader=_Loader)
+def _parse(text: str) -> object:
+    """Parsed once per text: reading the file is cheap, parsing it is not. Keyed by the text,
+    not the modification time, which can be the same for two quick writes (coarse clocks)."""
+    return yaml.load(text, Loader=_Loader)
 
 
 def accumulation_seconds(path: Path, component: str = COMPONENT) -> float:
@@ -46,7 +46,7 @@ def accumulation_seconds(path: Path, component: str = COMPONENT) -> float:
     Raises ``ValueError`` saying what is missing or unreadable.
     """
     try:
-        data = _read(path, path.stat().st_mtime_ns)
+        data = _parse(path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as err:
         raise ValueError(f"can't read {path}: {err}") from err
     section = data.get(component) if isinstance(data, dict) else None

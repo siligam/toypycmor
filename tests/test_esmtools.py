@@ -1,6 +1,7 @@
 """The accumulation period of the run file against the run's own esm-tools configuration."""
 
 import dataclasses
+import os
 from pathlib import Path
 
 import pytest
@@ -35,6 +36,17 @@ def test_the_period_is_time_step_times_output_frequency(tmp_path):
     assert accumulation_seconds(config_file(tmp_path)) == 3600
     other = "oifs:\n  time_step: 900\n  output_step_freq: 24\nfesom:\n  time_step: 1800\n"
     assert accumulation_seconds(config_file(tmp_path, other)) == 21600
+
+
+def test_an_edited_file_is_read_again_even_with_the_same_mtime(tmp_path):
+    # Two quick writes can share a modification time (Levante's /tmp did); the answer must
+    # still follow the content.
+    path = config_file(tmp_path)
+    stamp = path.stat().st_mtime_ns
+    assert accumulation_seconds(path) == 3600
+    config_file(tmp_path, "oifs:\n  time_step: 900\n  output_step_freq: 24\n")
+    os.utime(path, ns=(stamp, stamp))
+    assert accumulation_seconds(path) == 21600
 
 
 def test_an_agreeing_run_file_says_nothing(tmp_path):
