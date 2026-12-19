@@ -17,10 +17,10 @@ def test_the_awi_examples_load():
 
 
 def test_file_names_come_from_the_template_unless_the_input_says_its_own():
-    assert RULES["tas"].inputs["2t"].pattern == r"atm_remapped_1m_2t_1m_\d{4}-\d{4}\.nc$"
-    assert RULES["rsut"].inputs["tsr"].pattern == r"atm_remapped_1m_tsr_1m_\d{4}-\d{4}\.nc$"
-    assert RULES["ta"].inputs["t"].pattern == r"atm_remapped_1m_pl_t_1m_pl_\d{4}-\d{4}\.nc$"
-    assert RULES["tas_from_daily"].inputs["2t"].pattern == r"atm_remapped_1d_2t_1d_\d{4}-\d{4}\.nc$"
+    assert RULES["tas"].inputs["2t"].pattern == r"atm_remapped_1m_2t_\d{4}-\d{4}\.nc$"
+    assert RULES["rsut"].inputs["tsr"].pattern == r"atm_remapped_1m_tsr_\d{4}-\d{4}\.nc$"
+    assert RULES["ta"].inputs["t"].pattern == r"atm_remapped_1m_pl_t_\d{4}-\d{4}\.nc$"
+    assert RULES["tas_from_daily"].inputs["2t"].pattern == r"atm_remapped_1d_2t_\d{4}-\d{4}\.nc$"
 
 
 def test_steps_keep_order_and_parameters():

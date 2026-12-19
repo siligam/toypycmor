@@ -30,12 +30,12 @@ KNOWN = {
 }
 
 FILES = {
-    "tas": [("atm_remapped_1m_2t_1m", {"2t": "K"}, {})],
+    "tas": [("atm_remapped_1m_2t", {"2t": "K"}, {})],
     "rsut": [
-        ("atm_remapped_1m_tisr_1m", {"tisr": "J m-2"}, {}),
-        ("atm_remapped_1m_tsr_1m", {"tsr": "J m-2"}, {"seed": 2}),
+        ("atm_remapped_1m_tisr", {"tisr": "J m-2"}, {}),
+        ("atm_remapped_1m_tsr", {"tsr": "J m-2"}, {"seed": 2}),
     ],
-    "ta": [("atm_remapped_1m_pl_t_1m_pl", {"t": "K"}, {"levels": XIOS_PLEV_HPA})],
+    "ta": [("atm_remapped_1m_pl_t", {"t": "K"}, {"levels": XIOS_PLEV_HPA})],
 }
 
 

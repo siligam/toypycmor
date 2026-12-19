@@ -15,7 +15,7 @@ from toypycmor.rules import RunConfig
 from toypycmor.sources import TIME_STEPS
 
 RSUT = RULES["rsut"]
-TISR, TSR = "atm_remapped_1m_tisr_1m", "atm_remapped_1m_tsr_1m"
+TISR, TSR = "atm_remapped_1m_tisr", "atm_remapped_1m_tsr"
 
 
 def config(xios_files, **kw):
@@ -73,7 +73,7 @@ def test_each_input_is_reported_on_its_own(xios_files):
     assert [str(f) for f in found["inputs"].findings] == [
         "input (tisr): input 'tisr': missing 2000-07",
         f"input (tsr): input 'tsr': no file in {xios_files.directory} matches "
-        r"'atm_remapped_1m_tsr_1m_\d{4}-\d{4}\.nc$'",
+        r"'atm_remapped_1m_tsr_\d{4}-\d{4}\.nc$'",
     ]
     assert found["run"].status is Status.SKIPPED
 
@@ -90,7 +90,7 @@ def test_a_run_problem_names_the_step(xios_files):
 
 
 def test_a_step_the_rule_wrote_that_changed_nothing(xios_files):
-    xios_files("atm_remapped_1m_2t_1m", {"2t": "K"})
+    xios_files("atm_remapped_1m_2t", {"2t": "K"})
     tas = RULES["tas"]
     found = diagnose(tas, config(xios_files))
     assert found.ok, str(found)
@@ -101,7 +101,7 @@ def test_a_step_the_rule_wrote_that_changed_nothing(xios_files):
 
 
 def test_the_chunk_hints(xios_files):
-    xios_files("atm_remapped_1m_2t_1m", {"2t": "K"})
+    xios_files("atm_remapped_1m_2t", {"2t": "K"})
     tas = RULES["tas"]
     found = diagnose(tas, config(xios_files))
     assert found.chunks is not None
@@ -180,7 +180,7 @@ def test_the_report_as_data_says_what_the_text_says(xios_files):
 
 
 def test_the_chunk_hints_as_data(xios_files):
-    xios_files("atm_remapped_1m_2t_1m", {"2t": "K"})
+    xios_files("atm_remapped_1m_2t", {"2t": "K"})
     found = diagnose(RULES["tas"], config(xios_files))
     data = found.as_dict()
     assert found.chunks is not None
@@ -238,7 +238,7 @@ def test_an_input_without_units_reads_as_before():
 def test_a_draft_gets_the_input_checked_against_everything(xios_files):
     # A rule without steps: the run still shows what the input lacks, and for each check, the
     # step that provides it, from the built-ins and the steps the rule set uses (xios_time).
-    xios_files("atm_remapped_1m_2t_1m", {"2t": "K"})
+    xios_files("atm_remapped_1m_2t", {"2t": "K"})
     draft = dataclasses.replace(RULES["tas"], steps=())
     found = diagnose(draft, config(xios_files, rules=RULES))
     assert found["rule"].status is Status.FAILED
@@ -254,14 +254,14 @@ def test_a_draft_gets_the_input_checked_against_everything(xios_files):
 
 
 def test_a_check_no_step_provides_says_so(xios_files):
-    xios_files("atm_remapped_1m_2t_1m", {"2t": "K"})
+    xios_files("atm_remapped_1m_2t", {"2t": "K"})
     draft = dataclasses.replace(RULES["tas"], steps=())
     notes = diagnose(draft, config(xios_files))["run"].notes  # no rule set: built-ins only
     assert "dimensions_correct: no built-in step provides it; write a model step" in notes
 
 
 def test_a_frequency_toypycmor_cant_write(xios_files):
-    xios_files("atm_remapped_1m_2t_1m", {"2t": "K"})
+    xios_files("atm_remapped_1m_2t", {"2t": "K"})
     name = CompoundName.parse("atmos.tas.tavg-h2m-hxy-u.6hr.glb")
     six_hourly = dataclasses.replace(RULES["tas"], variable=VariableSpec.from_tables(name))
     found = diagnose(six_hourly, config(xios_files))

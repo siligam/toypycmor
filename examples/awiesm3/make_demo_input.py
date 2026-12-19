@@ -27,12 +27,12 @@ RANGES = {
     "tsr": (0.7e6, 1.0e6),
 }
 FILES = [
-    ("atm_remapped_1m_2t_1m", {"2t": "K"}, {}),
-    ("atm_remapped_1m_tisr_1m", {"tisr": None}, {}),
-    ("atm_remapped_1m_tsr_1m", {"tsr": "J m-2"}, {"seed": 2}),
-    ("atm_remapped_1m_pl_t_1m_pl", {"t": "K"}, {"levels": XIOS_PLEV_HPA}),
-    ("atm_remapped_1d_2t_1d", {"2t": "K"}, {"daily": True}),
-    ("atm_remapped_1m_skt_1m", {"skt": "K"}, {"seed": 3}),
+    ("atm_remapped_1m_2t", {"2t": "K"}, {}),
+    ("atm_remapped_1m_tisr", {"tisr": None}, {}),
+    ("atm_remapped_1m_tsr", {"tsr": "J m-2"}, {"seed": 2}),
+    ("atm_remapped_1m_pl_t", {"t": "K"}, {"levels": XIOS_PLEV_HPA}),
+    ("atm_remapped_1d_2t", {"2t": "K"}, {"daily": True}),
+    ("atm_remapped_1m_skt", {"skt": "K"}, {"seed": 3}),
 ]
 
 

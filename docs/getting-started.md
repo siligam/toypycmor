@@ -86,7 +86,7 @@ rule ts -> atmos.ts.tavg-u-hxy-u.mon.glb
   vocabulary ok
   inputs     ok
     skt
-      2 file(s): atm_remapped_1m_skt_1m_2000-2000.nc .. atm_remapped_1m_skt_1m_2001-2001.nc
+      2 file(s): atm_remapped_1m_skt_2000-2000.nc .. atm_remapped_1m_skt_2001-2001.nc
       skt(time_counter=24, lat=8, lon=16) float32
       units: K; the rule expects 'K'
       time_counter: 2000-01-16 .. 2001-12-16, mon (from time_counter_bounds), gregorian

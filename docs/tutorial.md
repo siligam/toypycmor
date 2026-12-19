@@ -21,7 +21,7 @@ cd examples/awiesm3
 ```
 
 `make_demo_input.py` writes yearly files for 2000–2001 into `demo/outdata/`, named and shaped as
-XIOS writes them (`atm_remapped_1m_tisr_1m_2000-2000.nc`, with `time_counter`, `time_centered`
+XIOS writes them (`atm_remapped_1m_tisr_2000-2000.nc`, with `time_counter`, `time_centered`
 and XIOS global attributes). The values are random. `tisr` is written without a units attribute
 on purpose.
 
@@ -89,7 +89,7 @@ grid:
   label: g271
   description: OpenIFS TCO95 interpolated by XIOS to 400 longitude x 192 latitude points
 
-input_pattern: 'atm_remapped_1m_{variable}_1m_\d{4}-\d{4}\.nc$'   # {variable}: the input's name
+input_pattern: 'atm_remapped_1m_{variable}_\d{4}-\d{4}\.nc$'   # {variable}: the input's name
 
 fragments:
   finish: [set_time_bounds, set_time_midpoint, set_spatial_bounds,
@@ -114,7 +114,7 @@ rules:
 
 A step is written as its name, or as `name: parameters` when it has any. An input that doesn't
 follow the file-name template says its own pattern:
-`t: {units: K, pattern: 'atm_remapped_1m_pl_t_1m_pl_\d{4}-\d{4}\.nc$'}`. A rule can also give its
+`t: {units: K, pattern: 'atm_remapped_1m_pl_t_\d{4}-\d{4}\.nc$'}`. A rule can also give its
 own `grid`, which replaces the rule set's for that rule.
 
 `linear_combination` takes its terms as a mapping of input to factor, so `{tisr: 1, tsr: -1}` is
@@ -169,7 +169,7 @@ rule rsut -> atmos.rsut.tavg-u-hxy-u.mon.glb
   inputs     ok
     note: input_units_match: 'tisr' had no units; 'J m-2' from awiesm3.units:XIOS
     tisr
-      2 file(s): atm_remapped_1m_tisr_1m_2000-2000.nc .. atm_remapped_1m_tisr_1m_2001-2001.nc
+      2 file(s): atm_remapped_1m_tisr_2000-2000.nc .. atm_remapped_1m_tisr_2001-2001.nc
       tisr(time_counter=24, lat=8, lon=16) float32
       units: J m-2 (from awiesm3.units:XIOS); the rule expects 'J m-2'
       time_counter: 2000-01-16 .. 2001-12-16, mon (from time_counter_bounds), gregorian
@@ -226,7 +226,7 @@ Nothing is computed beyond what the checks need, and nothing is written.
 
 Take away one year of `tsr` and diagnose again:
 
-<!-- output of: diagnose run.yaml rsut; without demo/outdata/atm_remapped_1m_tsr_1m_2001-2001.nc -->
+<!-- output of: diagnose run.yaml rsut; without demo/outdata/atm_remapped_1m_tsr_2001-2001.nc -->
 ```
 ...
   inputs     failed

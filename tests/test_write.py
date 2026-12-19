@@ -89,7 +89,7 @@ def test_the_input_files_storage_is_not_carried_over(make_xios, tmp_path):
         "chunksizes": (1, 8, 16),
         "preferred_chunks": {"time_counter": 1, "lat": 8, "lon": 16},
         "contiguous": False,
-        "source": "/work/somewhere/atm_remapped_1m_2t_1m_1850-1850.nc",
+        "source": "/work/somewhere/atm_remapped_1m_2t_1850-1850.nc",
         "original_shape": (12, 8, 16),
     }
     ds = result.dataset.assign(tas=tas)

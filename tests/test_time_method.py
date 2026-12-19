@@ -119,7 +119,7 @@ def test_a_combination_keeps_the_terms_method(make_xios):
 
 
 def test_diagnose_names_the_mismatch(xios_files):
-    xios_files("atm_remapped_1m_2t_1m", {"2t": "K"})
+    xios_files("atm_remapped_1m_2t", {"2t": "K"})
     rule = RULES["tas"]
     tasmax = dataclasses.replace(
         rule, variable=VariableSpec.from_tables(CompoundName.parse(TASMAX))

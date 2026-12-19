@@ -43,7 +43,7 @@ A **rule set** is what stays the same for a model setup: a default grid, a templ
 input file names, shared step lists ("fragments") and the rules::
 
     grid: {label: g271, description: "OpenIFS TCO95 ..."}     # a rule may override it
-    input_pattern: 'atm_remapped_1m_{variable}_1m_\\d{4}-\\d{4}\\.nc$'   # {variable}: the input's
+    input_pattern: 'atm_remapped_1m_{variable}_\\d{4}-\\d{4}\\.nc$'   # {variable}: the input's
     fragments:
       finish: [set_time_bounds, set_time_midpoint]            # used with {use: finish}
     rules:

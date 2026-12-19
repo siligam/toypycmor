@@ -18,8 +18,8 @@ from toypycmor.sources import (
     period_chunks,
 )
 
-TAS_STEM = "atm_remapped_1m_2t_1m"
-RSUT_STEMS = ("atm_remapped_1m_tisr_1m", "atm_remapped_1m_tsr_1m")
+TAS_STEM = "atm_remapped_1m_2t"
+RSUT_STEMS = ("atm_remapped_1m_tisr", "atm_remapped_1m_tsr")
 
 
 def tas_contract_from_rule():
@@ -36,7 +36,7 @@ def rsut_contract_from_rule():
 
 def test_opens_lazily_and_keeps_only_the_variable(xios_files):
     xios_files(TAS_STEM, {"2t": "K"})
-    xios_files("atm_remapped_1m_msl_1m", {"msl": "Pa"})  # another variable, not matched
+    xios_files("atm_remapped_1m_msl", {"msl": "Pa"})  # another variable, not matched
     ds = open_inputs(tas_contract_from_rule(), xios_files.directory)
     assert list(ds.data_vars) == ["2t"]
     assert ds["2t"].chunks is not None and ds["2t"].chunks[0] == (12, 12)  # one chunk per file
@@ -58,7 +58,7 @@ def daily_tas_contract_from_rule():
 def test_input_finer_than_the_output_is_chunked_by_output_period(xios_files):
     # Daily files for a monthly mean: one chunk per month, cut before anything is read, so a
     # monthly output chunk depends on one month of the file, not on the whole year.
-    xios_files("atm_remapped_1d_2t_1d", {"2t": "K"}, daily=True)
+    xios_files("atm_remapped_1d_2t", {"2t": "K"}, daily=True)
     ds = open_inputs(daily_tas_contract_from_rule(), xios_files.directory)
     assert ds["2t"].chunks is not None
     time = ds["2t"].chunks[0]
@@ -71,7 +71,7 @@ def test_input_finer_than_the_output_is_chunked_by_output_period(xios_files):
 
 
 def test_input_as_coarse_as_the_output_keeps_one_chunk_per_file(xios_files):
-    xios_files("atm_remapped_1d_2t_1d", {"2t": "K"}, daily=True)
+    xios_files("atm_remapped_1d_2t", {"2t": "K"}, daily=True)
     contract = daily_tas_contract_from_rule()
     spec = next(iter(contract.inputs.values()))
     for period in ("day", None):  # daily output, or no output frequency given

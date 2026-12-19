@@ -70,8 +70,8 @@
   <!-- input -->
   <rect class="box ref" x="640" y="45" width="290" height="62"/>
   <text class="title" x="654" y="68">XIOS files (demo/outdata)</text>
-  <text class="small" x="654" y="86">atm_remapped_1m_tisr_1m_2000-2000.nc</text>
-  <text class="small" x="654" y="100">atm_remapped_1m_tsr_1m_2000-2000.nc ...</text>
+  <text class="small" x="654" y="86">atm_remapped_1m_tisr_2000-2000.nc</text>
+  <text class="small" x="654" y="100">atm_remapped_1m_tsr_2000-2000.nc ...</text>
 
   <rect class="box core" x="640" y="122" width="290" height="62"/>
   <text class="title" x="654" y="145">open_inputs</text>

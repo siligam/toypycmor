@@ -121,8 +121,8 @@ def test_a_configuration_file_that_does_not_exist_is_refused(tmp_path):
 
 
 def test_diagnose_notes_the_mismatch_and_still_runs(xios_files, tmp_path):
-    xios_files("atm_remapped_1m_tisr_1m", {"tisr": "J m-2"})
-    xios_files("atm_remapped_1m_tsr_1m", {"tsr": "J m-2"}, seed=2)
+    xios_files("atm_remapped_1m_tisr", {"tisr": "J m-2"})
+    xios_files("atm_remapped_1m_tsr", {"tsr": "J m-2"}, seed=2)
     wrong = dataclasses.replace(model(tmp_path, "6 hours"))
     found = diagnose(RSUT, RunConfig(IDENTITY, model=wrong, input_dir=xios_files.directory))
     assert any(
@@ -136,8 +136,8 @@ def test_diagnose_notes_the_mismatch_and_still_runs(xios_files, tmp_path):
 
 
 def test_cmorize_warns_before_it_runs(xios_files, tmp_path):
-    xios_files("atm_remapped_1m_tisr_1m", {"tisr": "J m-2"})
-    xios_files("atm_remapped_1m_tsr_1m", {"tsr": "J m-2"}, seed=2)
+    xios_files("atm_remapped_1m_tisr", {"tisr": "J m-2"})
+    xios_files("atm_remapped_1m_tsr", {"tsr": "J m-2"}, seed=2)
     run = RunConfig(
         IDENTITY,
         model=model(tmp_path, "6 hours"),
