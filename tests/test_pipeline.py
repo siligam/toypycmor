@@ -1,9 +1,11 @@
 """Static validation: wrong step lists are refused by name, before any data is read."""
 
 import pytest
-from conftest import EXAMPLES, IDENTITY, MODEL, RULES
+from conftest import EXAMPLES, GRID, IDENTITY, MODEL, RULES
 
 from toypycmor.checks import CHECKS, Status, run_checks
+from toypycmor.contract import CompoundName, Input, InputSpec, build_contract
+from toypycmor.contract.variable import VariableSpec
 from toypycmor.pipeline import PipelineError, validate, validate_rule
 from toypycmor.rules import StepCall, load_rule_set
 
@@ -195,3 +197,18 @@ def test_not_applicable_checks_are_na_on_data(which, request, make_cmorized):
     for name, check in CHECKS.items():
         if not check.applies(contract):
             assert report[name].status is Status.NA, name
+
+
+@pytest.mark.usefixtures("awiesm3_steps")
+@pytest.mark.parametrize("frequency", ["6hr", "1hr"])
+def test_a_frequency_toypycmor_cant_write_is_refused_before_the_run(frequency):
+    # Valid CMIP7 compound names, but the file name needs a time range format toypycmor lacks:
+    # without this, diagnose passed and cmorize failed only when writing, after the steps.
+    name = CompoundName.parse(f"atmos.tas.tavg-h2m-hxy-u.{frequency}.glb")
+    contract = build_contract(
+        VariableSpec.from_tables(name), IDENTITY, InputSpec([Input("2t", units="K")]), GRID
+    )
+    assert (
+        f"frequency ({name}): toypycmor writes mon, day, yr only; "
+        f"this compound name asks for {frequency!r}"
+    ) in findings(contract, TAS_STEPS)

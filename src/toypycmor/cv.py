@@ -119,9 +119,18 @@ def check_contract(contract: Contract) -> list[str]:
     return problems
 
 
+FILE_NAME_FREQUENCIES: dict[str, str] = {
+    "mon": "{:04d}{:02d}",
+    "day": "{:04d}{:02d}{:02d}",
+    "yr": "{:04d}",
+}
+"""The frequencies toypycmor can name a file for, with the format of each end of the time
+range. Step-list validation refuses any other, so diagnose says so before a run."""
+
+
 def time_range(times: np.ndarray, frequency: str) -> str:
     """``200001-200112`` for monthly data, ``20000101-20000131`` for daily, ``2000-2001`` yearly."""
-    formats = {"mon": "{:04d}{:02d}", "day": "{:04d}{:02d}{:02d}", "yr": "{:04d}"}
+    formats = FILE_NAME_FREQUENCIES
     if frequency not in formats:
         raise ValueError(f"no file-name time range for frequency {frequency!r}")
     if times.dtype.kind == "M":

@@ -23,7 +23,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from toypycmor import schema
+from toypycmor import cv, schema
 from toypycmor.checks import CHECKS, Finding
 from toypycmor.contract import Contract
 from toypycmor.rules.model import Rule, StepCall
@@ -107,6 +107,11 @@ def validate(contract: Contract, calls: Sequence[StepCall]) -> Pipeline:
     bound = [_bind(call, contract, findings) for call in calls]
     if not calls:
         findings.append(Finding("steps", "", "no steps"))
+    frequency = contract.variable.frequency
+    if frequency not in cv.FILE_NAME_FREQUENCIES:
+        writable = ", ".join(cv.FILE_NAME_FREQUENCIES)
+        message = f"toypycmor writes {writable} only; this compound name asks for {frequency!r}"
+        findings.append(Finding("frequency", str(contract.compound_name), message))
     if findings:
         raise PipelineError(f"steps for {contract.compound_name}", findings)
     steps = [b for b in bound if b is not None]

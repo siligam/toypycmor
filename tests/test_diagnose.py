@@ -9,7 +9,8 @@ import xarray as xr
 from conftest import EXAMPLES, IDENTITY, MODEL, RULES, write_run
 
 from toypycmor.cli import main
-from toypycmor.contract import ModelSetup
+from toypycmor.contract import CompoundName, ModelSetup
+from toypycmor.contract.variable import VariableSpec
 from toypycmor.diagnose import InputSummary, Status, diagnose
 from toypycmor.rules import RunConfig
 from toypycmor.sources import TIME_STEPS
@@ -239,6 +240,17 @@ def test_an_input_without_units_reads_as_before():
     summary = InputSummary("x", variable="x", sizes=(("time", 2),), dtype="float32")
     assert summary.lines() == ["x", "x(time=2) float32", "units: no units attribute"]
     assert summary.as_dict()["units"] is None
+
+
+@pytest.mark.usefixtures("awiesm3_steps")
+def test_a_frequency_toypycmor_cant_write(xios_files):
+    xios_files("atm_remapped_1m_2t_1m", {"2t": "K"})
+    name = CompoundName.parse("atmos.tas.tavg-h2m-hxy-u.6hr.glb")
+    six_hourly = dataclasses.replace(RULES["tas"], variable=VariableSpec.from_tables(name))
+    found = diagnose(six_hourly, config(xios_files))
+    assert found["rule"].status is Status.FAILED
+    assert [f.check for f in found["rule"].findings] == ["frequency"]
+    assert found["run"].status is Status.SKIPPED
 
 
 def test_command_line_json(xios_files, tmp_path, monkeypatch, capsys):

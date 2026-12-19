@@ -257,7 +257,10 @@ When a rule is loaded:
    checks are assumptions too. The run checks all assumptions before the first step;
 3. walking the list, each step's `requires` holds at that point: assumed, provided earlier and not invalidated since,
    or not applicable;
-4. every check a step invalidates is provided again later.
+4. every check a step invalidates is provided again later;
+5. the compound name's frequency is one toypycmor can write a file for (`toypycmor.cv.FILE_NAME_FREQUENCIES`:
+   mon, day, yr). Valid frequencies are the vocabulary check's job; this one is about toypycmor, so a 6-hourly
+   rule is refused here and not when writing, after the steps have run.
 
 Every problem is reported at once, by step and check:
 
