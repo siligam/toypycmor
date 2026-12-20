@@ -81,7 +81,8 @@ def _select_files(
         raise InputError(f"input {spec.name!r}: bad pattern '{spec.pattern}': {err}") from err
     if not directory.is_dir():
         raise InputError(f"input directory {directory} does not exist")
-    files = sorted(p for p in directory.iterdir() if p.is_file() and pattern.search(p.name))
+    # Name first: is_file() is a stat() per file, slow on Lustre in a directory of 40k files
+    files = sorted(p for p in directory.iterdir() if pattern.search(p.name) and p.is_file())
     if not files:
         raise InputError(f"input {spec.name!r}: no file in {directory} matches '{spec.pattern}'")
     if not {"first", "last"} <= pattern.groupindex.keys():

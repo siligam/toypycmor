@@ -128,6 +128,22 @@ def test_the_year_groups_must_hold_years(tmp_path):
         find_files(tmp_path, spec, (2000, 2001))
 
 
+def test_only_files_whose_names_match_are_looked_at(tmp_path, monkeypatch):
+    # A model output directory holds tens of thousands of files; a stat() on each of them
+    # took minutes on Levante's Lustre. Only names that match get one.
+    from pathlib import Path
+
+    from toypycmor.contract import Input
+
+    for name in ("x_2000-2000.nc", "other_2000-2000.nc", "more_2000-2000.nc"):
+        (tmp_path / name).write_text("")
+    looked_at = []
+    is_file = Path.is_file
+    monkeypatch.setattr(Path, "is_file", lambda self: looked_at.append(self.name) or is_file(self))
+    files = find_files(tmp_path, Input("2t", pattern=r"x_\d{4}-\d{4}\.nc$"))
+    assert [f.name for f in files] == looked_at == ["x_2000-2000.nc"]
+
+
 def test_missing_months_are_named_as_ranges(xios_files):
     xios_files(TAS_STEM, {"2t": "K"}, drop=("2000-03", "2000-04", "2000-05", "2001-11"))
     with pytest.raises(InputError, match=r"input '2t': missing 2000-03\.\.2000-05, 2001-11$"):
