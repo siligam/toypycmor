@@ -2,6 +2,10 @@
 
 [![CI](https://github.com/siligam/toypycmor/actions/workflows/ci.yml/badge.svg)](https://github.com/siligam/toypycmor/actions/workflows/ci.yml)
 
+> **This repo is archived. Its successor is [mipwright](https://github.com/siligam/mipwright)**
+> ([documentation](https://siligam.github.io/mipwright/)), started from scratch with what was learned
+> here. toypycmor stays readable, but isn't developed any further.
+
 A small prototype of an architecture for CMORization. It is a side project to try one idea:
 treat CMORization as "make this dataset meet a contract" instead of "run this list of steps".
 
